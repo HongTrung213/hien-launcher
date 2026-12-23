@@ -6,11 +6,11 @@ Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với ngườ
 
 ## Tải và cài
 
-1. Mở [trang phát hành mới nhất](../../releases/latest) trên điện thoại và tải tệp `Hien-….apk`.
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.0.0, khoảng 460 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
-Cần Android 8.0 trở lên. Muốn quay về launcher cũ: vào Cài đặt máy, mục Ứng dụng mặc định, Ứng dụng màn hình chính.
+Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục được giữ nguyên. Muốn quay về launcher cũ: vào Cài đặt máy, mục Ứng dụng mặc định, Ứng dụng màn hình chính.
 
 ## Có gì
 
