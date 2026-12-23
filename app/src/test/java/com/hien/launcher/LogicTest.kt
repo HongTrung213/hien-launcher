@@ -1,0 +1,169 @@
+package com.hien.launcher
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.random.Random
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = android.app.Application::class)
+class LogicTest {
+    // Tìm kiếm tiếng Việt
+
+    @Test fun `gõ không dấu vẫn tìm ra`() {
+        assertEquals("may anh", VietText.plain("Máy Ảnh"))
+        assertEquals("dong ho", VietText.plain("Đồng hồ"))
+        assertTrue(VietText.score(VietText.plain("Máy ảnh"), VietText.plain("may a")) >= 0)
+        assertTrue(VietText.score(VietText.plain("Máy ảnh"), VietText.plain("máy ả")) >= 0)
+        assertEquals(-1, VietText.score("zalo", "may"))
+    }
+
+    @Test fun `khớp đầu tên xếp trước khớp giữa`() {
+        val q = "ca"
+        val order = listOf("Lịch cá nhân", "Cài đặt", "Vocab").map(VietText::plain).sortedBy { VietText.score(it, q) }
+        assertEquals("cai dat", order.first())
+        assertEquals("vocab", order.last())
+        assertEquals(3, VietText.score("google play store", "gps"))
+    }
+
+    @Test fun `chia mục theo chữ cái, Đ đứng sau D`() {
+        assertEquals("A", VietText.letter("Ảnh"))
+        assertEquals("O", VietText.letter("Ơi"))
+        assertEquals("Đ", VietText.letter("điện thoại"))
+        assertEquals("#", VietText.letter("7-Zip"))
+        assertEquals("#", VietText.letter("微信"))
+        val l = listOf("E", "Đ", "D", "#", "Z").sortedBy(VietText::letterOrder)
+        assertEquals(listOf("#", "D", "Đ", "E", "Z"), l)
+    }
+
+    // Âm lịch: các ngày Tết và tháng nhuận đã biết
+
+    @Test fun `mùng một Tết`() {
+        for ((d, m, y) in listOf(Triple(10, 2, 2024), Triple(29, 1, 2025), Triple(17, 2, 2026), Triple(6, 2, 2027), Triple(26, 1, 2028), Triple(22, 1, 2023), Triple(5, 2, 2000))) {
+            val l = Lunar.of(d, m, y)
+            assertEquals("$d/$m/$y", Lunar.Date(1, 1, y, false), l)
+        }
+        // Năm 1985 Việt Nam ăn Tết trước Trung Quốc một tháng
+        assertEquals(Lunar.Date(1, 1, 1985, false), Lunar.of(21, 1, 1985))
+        // Năm 2007 Tết Việt Nam sớm hơn một ngày
+        assertEquals(Lunar.Date(1, 1, 2007, false), Lunar.of(17, 2, 2007))
+    }
+
+    @Test fun `tháng nhuận và tên năm`() {
+        assertEquals(Lunar.Date(1, 6, 2025, true), Lunar.of(25, 7, 2025))
+        assertEquals(Lunar.Date(1, 2, 2023, true), Lunar.of(22, 3, 2023))
+        assertEquals("Bính Ngọ", Lunar.of(1, 6, 2026).yearName)
+        assertEquals("Ất Tỵ", Lunar.of(1, 6, 2025).yearName)
+        assertEquals("Bính Ngọ", Lunar.of(1, 1, 2027).yearName)
+    }
+
+    // Lưới
+
+    private fun app(k: String, page: Int = 0, x: Int = 0, y: Int = 0) = Item(Type.APP, "$k/.Main#0", k, page, x, y)
+
+    private fun check(items: List<Item>, cols: Int, rows: Int, dock: Int) {
+        for (a in items) {
+            val c = if (a.page == DOCK) dock else cols
+            val r = if (a.page == DOCK) 2 else rows
+            assertTrue("tràn lưới", Grid.free(items, a.page, a.x, a.y, a.w, a.h, c, r, a))
+        }
+    }
+
+    @Test fun `đổi lưới không mất và không chồng mục nào`() {
+        val rnd = Random(7)
+        repeat(300) {
+            val items = mutableListOf<Item>()
+            repeat(rnd.nextInt(1, 50)) { n ->
+                val i = app("a$n").apply { w = rnd.nextInt(1, 5); h = rnd.nextInt(1, 4) }
+                if (n % 6 == 0) i.apply { w = 1; h = 1; page = DOCK; x = rnd.nextInt(6); y = rnd.nextInt(2) }.let(items::add)
+                else Grid.place(items, i, 6, 8)
+            }
+            val names = items.map { it.key }.toSet()
+            for ((c, r, d) in listOf(Triple(4, 4, 4), Triple(6, 8, 6), Triple(5, 6, 5))) {
+                Grid.reflow(items, c, r, d)
+                assertEquals(names, items.map { it.key }.toSet())
+                check(items, c, r, d)
+            }
+        }
+    }
+
+    @Test fun `ô trống gần nhất và trang đầy`() {
+        val items = mutableListOf(app("a"))
+        assertEquals(1 to 0, Grid.nearest(items, 0, 0, 0, 1, 1, 4, 4))
+        for (x in 0..3) for (y in 0..3) if (x + y > 0) items += app("b$x$y", 0, x, y)
+        assertNull(Grid.nearest(items, 0, 0, 0, 1, 1, 4, 4))
+        val more = app("c")
+        Grid.place(items, more, 4, 4)
+        assertEquals(1, more.page)
+    }
+
+    @Test fun `thư mục còn một mục thì tự tan`() {
+        val a = app("a")
+        val b = app("b")
+        val f = Item(Type.FOLDER, page = 1, x = 2, y = 3, children = mutableListOf(a, b))
+        val items = mutableListOf(f)
+        Grid.remove(items, a)
+        assertEquals(listOf(b), items)
+        assertEquals(listOf(1, 2, 3), listOf(b.page, b.x, b.y))
+    }
+
+    // Lưu trữ
+
+    @Test fun `bố cục ghi ra đọc lại nguyên vẹn, tệp hỏng thì dùng bản dự phòng`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val s = LayoutStore(ctx)
+        assertFalse(s.load())
+        s.items += Item(Type.FOLDER, title = "Trò chơi", page = 0, x = 1, y = 2, children = mutableListOf(app("a"), app("b")))
+        s.items += Item(Type.WIDGET, page = 1, w = 3, h = 2, widgetId = 9)
+        s.saveNow()
+        val again = LayoutStore(ctx)
+        assertTrue(again.load())
+        assertEquals(s.encode(), again.encode())
+        java.io.File(ctx.filesDir, "bo-cuc.json").writeText("{hỏng")
+        val third = LayoutStore(ctx)
+        assertTrue(third.load())
+        assertEquals(s.encode(), third.encode())
+    }
+
+    @Test fun `sao lưu rồi khôi phục, tệp lạ bị từ chối`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        Prefs.init(ctx)
+        LayoutStore(ctx).apply { items += app("a"); items += Item(Type.WIDGET, page = 1, widgetId = 3); saveNow() }
+        Prefs.set("cols", 6)
+        Prefs.setHidden(setOf("x"))
+        val text = Backup.create(ctx)
+        Prefs.set("cols", 4)
+        Prefs.setHidden(emptySet())
+        Backup.restore(ctx, text)
+        assertEquals(6, Prefs.cols)
+        assertEquals(setOf("x"), Prefs.hidden)
+        assertEquals(listOf(Type.APP), LayoutStore(ctx).also { it.load() }.items.map { it.type })
+        for (bad in listOf("", "{}", "[1]", """{"hien":1}""", """{"hien":1,"layout":{"items":[]}}""")) assertNull(safe("t") { Backup.restore(ctx, bad) })
+        assertEquals(1, LayoutStore(ctx).also { it.load() }.items.size)
+    }
+
+    // Khác
+
+    @Test fun `sập ba lần trong hai phút thì vào chế độ an toàn`() {
+        val t = 1_000_000_000L
+        assertTrue(CrashGuard.shouldBeSafe(listOf(t - 90_000, t - 50_000, t - 1000), t))
+        assertFalse(CrashGuard.shouldBeSafe(listOf(t - 500_000, t - 50_000, t - 1000), t))
+        assertFalse(CrashGuard.shouldBeSafe(emptyList(), t))
+    }
+
+    @Test fun `đọc thời tiết và dựng địa chỉ`() {
+        val w = Weather.parse("""{"current":{"time":"2026-12-23T22:30","temperature_2m":17.6,"weather_code":61,"is_day":0},"daily":{"time":["2026-12-23"],"temperature_2m_max":[21.4],"temperature_2m_min":[15.5]}}""")
+        assertEquals(listOf(18, 61, 21, 16), listOf(w.temp, w.code, w.max, w.min))
+        assertFalse(w.day)
+        assertTrue(Weather.url(Weather.CITIES[0]).contains("latitude=21.03&longitude=105.85"))
+        for (c in Weather.CITIES) assertTrue(c.name, c.lat in 8.5..23.4 && c.lon in 102.1..109.5)
+        assertEquals(Weather.CITIES.size, Weather.CITIES.map { it.name }.toSet().size)
+        assertNotNull(Weather.CITIES.find { it.name == "Đà Lạt" })
+    }
+}

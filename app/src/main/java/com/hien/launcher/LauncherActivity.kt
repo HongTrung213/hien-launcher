@@ -1,0 +1,829 @@
+package com.hien.launcher
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.WallpaperManager
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import kotlin.math.abs
+
+@SuppressLint("SetTextI18n")
+class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Target {
+    lateinit var root: DragLayer
+        private set
+    lateinit var store: LayoutStore
+        private set
+    lateinit var widgets: Widgets
+        private set
+    private lateinit var p: Palette
+    private lateinit var workspace: Workspace
+    private lateinit var dock: Dock
+    private lateinit var dots: PageDots
+    private lateinit var drawer: Drawer
+    private lateinit var dropBar: DropBar
+    private var feed: Feed? = null
+    private val overlays = mutableListOf<Overlay>()
+    private val clocks = mutableListOf<ClockTile>()
+    private var signature = ""
+    private var ready = false
+    private var lightWallpaper = false
+    var insetTop = 0
+        private set
+    var insetBottom = 0
+        private set
+
+    private val cols get() = Prefs.cols
+    private val rows get() = Prefs.rows
+    private val firstHome get() = if (feed != null) 1 else 0
+    private val ink get() = if (lightWallpaper) 0xFF17202B.toInt() else -1
+
+    // Vòng đời
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        current = this
+        signature = Prefs.signature()
+        p = Palette(this)
+        lightWallpaper = Palette.wallpaperIsLight(this)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+
+        store = LayoutStore(this)
+        widgets = Widgets(this)
+        build()
+        ready = store.load()
+        if (ready) {
+            val before = store.encode()
+            Grid.reflow(store.items, cols, rows, Prefs.dockCols)
+            if (store.encode() != before) store.save()
+            if (!CrashGuard.safeMode) widgets.sweep(store.items.filter { it.type == Type.WIDGET }.map { it.widgetId }.toSet() + pendingWidget)
+        }
+        bindAll()
+        workspace.setPage(firstHome, false)
+        Apps.onChange += appsChanged
+        Apps.onRemoved += appRemoved
+        if (Apps.loaded) onApps()
+
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        ContextCompat.registerReceiver(this, ticker, f, ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 27) safe("theo dõi hình nền") {
+            WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperListener as WallpaperManager.OnColorsChangedListener, Exec.main)
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = goBack()
+        })
+        if (CrashGuard.safeMode) safeModeNotice() else if (!Prefs.welcomed) root.post { showOverlay(Welcome(this, p)) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (signature != Prefs.signature()) {
+            recreate()
+            return
+        }
+        if (!CrashGuard.safeMode) widgets.start()
+        tick()
+        feed?.refresh()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        root.cancel()
+        widgets.stop()
+        if (drawer.isOpen) drawer.settle(open = false, animate = false)
+        dock.settle(open = false, animate = false)
+    }
+
+    override fun onDestroy() {
+        Apps.onChange -= appsChanged
+        Apps.onRemoved -= appRemoved
+        safe("bỏ đăng ký đồng hồ") { unregisterReceiver(ticker) }
+        if (Build.VERSION.SDK_INT >= 27) safe("bỏ theo dõi hình nền") {
+            WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener as WallpaperManager.OnColorsChangedListener)
+        }
+        safe("bỏ theo dõi đèn pin") { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
+        if (current === this) current = null
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        if (i.action != Intent.ACTION_MAIN) return
+        val visible = window.decorView.hasWindowFocus()
+        root.cancel()
+        val hadOverlay = overlays.isNotEmpty() || drawer.isOpen || dock.expanded
+        overlays.toList().forEach(::closeOverlay)
+        if (drawer.isOpen) drawer.settle(false, visible)
+        if (dock.expanded) dock.settle(false, visible)
+        if (!hadOverlay || !visible) workspace.setPage(firstHome, visible)
+    }
+
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        overlays.toList().forEach(::closeOverlay)
+        root.cancel()
+    }
+
+    private fun goBack() {
+        when {
+            overlays.isNotEmpty() -> closeOverlay(overlays.last())
+            drawer.isOpen -> drawer.settle(false)
+            dock.expanded -> dock.settle(false)
+            workspace.page != firstHome -> workspace.setPage(firstHome, true)
+        }
+    }
+
+    private val ticker = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) = tick()
+    }
+
+    private fun tick() {
+        fun show() {
+            clocks.forEach { it.update() }
+            feed?.tick()
+        }
+        Weather.refresh(::show) // số đã lưu có ngay, số mới tới sau
+        show()
+    }
+
+    /** Kiểu cụ thể chỉ có từ Android 8.1 nên giữ dưới dạng Any. */
+    private val wallpaperListener: Any? = if (Build.VERSION.SDK_INT >= 27) WallpaperManager.OnColorsChangedListener { _, _ ->
+        val l = Palette.wallpaperIsLight(this)
+        if (l != lightWallpaper) {
+            lightWallpaper = l
+            bindAll()
+            bars()
+        }
+    } else null
+
+    // Dựng màn hình
+
+    private fun build() {
+        root = DragLayer(this)
+        root.target = this
+        workspace = Workspace(this)
+        workspace.callback = this
+        dock = Dock(this, p, CellLayout(this, Prefs.dockCols, 2))
+        dock.drawer = this
+        dots = PageDots(this)
+        drawer = Drawer(this, p)
+        dropBar = DropBar(this, p).apply { visibility = View.GONE }
+        if (Prefs.feed && !CrashGuard.safeMode) feed = Feed(this, p)
+        workspace.hasFeed = feed != null
+        dots.hasFeed = feed != null
+        root.addView(workspace, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(dots, FrameLayout.LayoutParams(MATCH, dp(20), Gravity.BOTTOM))
+        root.addView(dock, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        root.addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(dropBar, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        fillQuick()
+        dock.onProgress = { v -> if (!drawer.isOpen) dots.alpha = 1 - v }
+        drawer.onProgress = { v ->
+            val home = 1 - v
+            workspace.alpha = home
+            dots.alpha = home
+            dock.alpha = home
+            // TalkBack không được đọc màn hình chính nằm sau ngăn ứng dụng
+            val a = if (v > .5f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            workspace.importantForAccessibility = a
+            dock.importantForAccessibility = a
+            bars()
+        }
+        setContentView(root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, w ->
+            val b = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = w.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            insetTop = b.top
+            insetBottom = b.bottom
+            root.setPadding(b.left, 0, b.right, 0)
+            drawer.insets(b.top, maxOf(b.bottom, ime))
+            overlays.forEach { if (it is FolderView) it.setPadding(0, b.top, 0, maxOf(b.bottom, ime)) }
+            if (dock.bottomInset != b.bottom) dock.bottomInset = b.bottom
+            applyInsets()
+            WindowInsetsCompat.CONSUMED
+        }
+        bars()
+    }
+
+    private fun applyInsets() {
+        (dots.layoutParams as FrameLayout.LayoutParams).bottomMargin = dock.collapsedHeight + dp(2)
+        (dropBar.layoutParams as FrameLayout.LayoutParams).topMargin = insetTop + dp(8)
+        dots.requestLayout()
+        dropBar.requestLayout()
+        feed?.insets(insetTop, insetBottom)
+        for (i in firstHome until workspace.childCount) pad(workspace.getChildAt(i))
+    }
+
+    private fun pad(v: View) = v.setPadding(dp(10), insetTop + dp(8), dp(10), dock.collapsedHeight + dp(24))
+
+    private fun bars() {
+        val c = WindowCompat.getInsetsController(window, root)
+        val covered = drawer.progress > .5f || (feed != null && workspace.page == 0)
+        c.isAppearanceLightStatusBars = if (covered) !p.dark else lightWallpaper
+        c.isAppearanceLightNavigationBars = !p.dark
+    }
+
+    private fun page() = CellLayout(this, cols, rows).also(::pad)
+    private fun cells(i: Int) = workspace.getChildAt(i) as? CellLayout
+
+    /** Dựng lại mọi trang từ bố cục. Biểu tượng lấy từ bộ nhớ, tiện ích được dùng lại nên rất rẻ. */
+    private fun bindAll() {
+        val at = workspace.page
+        clocks.clear()
+        workspace.removeAllViews()
+        feed?.let { workspace.addView(it) }
+        val n = (store.items.maxOfOrNull { it.page } ?: 0).coerceAtLeast(0) + 1
+        repeat(n) { workspace.addView(page()) }
+        dock.grid.removeAllViews()
+        for (i in store.items) {
+            val into = if (i.page == DOCK) dock.grid else cells(firstHome + i.page) ?: continue
+            into.add(viewFor(i), i)
+        }
+        dock.refresh()
+        dots.color = ink
+        dots.count = workspace.childCount
+        workspace.setPage(at, false)
+    }
+
+    private fun viewFor(i: Item): View {
+        val long = View.OnLongClickListener { lift(it, i, Source.HOME); true }
+        return when (i.type) {
+            Type.CLOCK -> ClockTile(this, ink, !lightWallpaper) { pickCity() }.also { c ->
+                clocks += c
+                c.setOnLongClickListener(long)
+                passLong(c, c)
+            }
+            Type.SEARCH -> SearchTile(this, p) { openSearch() }.also { it.setOnLongClickListener(long); passLong(it, it) }
+            Type.WIDGET -> (if (CrashGuard.safeMode) null else widgets.view(i) { v -> lift(v, i, Source.HOME) }?.also { v ->
+                v.visibility = View.VISIBLE
+                v.setPadding(dp(4), dp(4), dp(4), dp(4))
+                v.post { reportSize(i) }
+            }) ?: label(if (CrashGuard.safeMode) "Tiện ích đang tạm tắt" else "Tiện ích không còn dùng được", 13, p.dim, lines = 3).apply {
+                gravity = Gravity.CENTER
+                background = android.graphics.drawable.InsetDrawable(round(p.card, dp(18).toFloat()), dp(4))
+                setOnLongClickListener(long)
+            }
+            else -> BubbleView(this).apply {
+                val dockIcon = i.page == DOCK
+                val cell = resources.displayMetrics.widthPixels / (if (dockIcon) Prefs.dockCols else cols)
+                val size = minOf((dp(56) * Prefs.iconSize / 100f).toInt(), (cell * .82f).toInt())
+                if (dockIcon) folderColor = p.field
+                style(if (dockIcon) p.text else ink, !dockIcon && !lightWallpaper, size, Prefs.labels)
+                bind(i)
+                setOnClickListener { if (i.type == Type.FOLDER) showOverlay(FolderView(this@LauncherActivity, p, i)) else launchItem(it, i) }
+                setOnLongClickListener(long)
+            }
+        }
+    }
+
+    /** Nhấn giữ lên phần con bấm được (giờ, ngày, thanh tìm kiếm) vẫn phải nhấc cả khối. */
+    private fun passLong(tile: View, v: View) {
+        if (v !== tile && v.isClickable) v.setOnLongClickListener { tile.performLongClick() }
+        if (v is android.view.ViewGroup) for (k in 0 until v.childCount) passLong(tile, v.getChildAt(k))
+    }
+
+    private fun reportSize(i: Item) {
+        val c = cells(firstHome + i.page) ?: return
+        val d = resources.displayMetrics.density
+        if (c.width > 0) widgets.resized(i.widgetId, (c.cellW * i.w / d).toInt() - 8, (c.cellH * i.h / d).toInt() - 8)
+    }
+
+    /** Lưu bố cục rồi dựng lại. */
+    fun commit() {
+        Grid.compact(store.items)
+        store.save()
+        bindAll()
+    }
+
+    // Ứng dụng thay đổi
+
+    private val appsChanged: () -> Unit = { onApps() }
+    private val appRemoved: (String, Long) -> Unit = { pkg, serial -> removeWhere { it.pkg == pkg && it.serial == serial && it.type != Type.WIDGET } }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun onApps() {
+        drawer.refresh()
+        feed?.refresh()
+        if (!ready) {
+            if (Apps.all.isEmpty()) return
+            store.items.clear()
+            store.items += Apps.defaultLayout(cols, rows, Prefs.dockCols)
+            ready = true
+            commit()
+            return
+        }
+        // Tên và biểu tượng có thể đã đổi; ứng dụng nâng cấp có khi đổi cả màn hình khởi động
+        fun fix(i: Item) {
+            if (i.type != Type.APP) return
+            val a = Apps.get(i.key) ?: Apps.all.find { it.pkg == i.pkg && Apps.serial(it.user) == i.serial } ?: return
+            i.key = a.key
+            i.title = a.label
+        }
+        store.items.forEach { fix(it); it.children.forEach(::fix) }
+        removeWhere { it.type == Type.APP && Apps.get(it.key) == null && !Apps.installed(it.pkg, it.serial) }
+        if (root.dragging == null) bindAll()
+    }
+
+    private fun removeWhere(test: (Item) -> Boolean) {
+        val gone = store.items.flatMap { it.children + it }.filter { it.type != Type.FOLDER && test(it) }
+        if (gone.isEmpty()) return
+        root.cancel()
+        overlays.toList().forEach(::closeOverlay)
+        gone.forEach { Grid.remove(store.items, it) }
+        commit()
+    }
+
+    fun launchItem(v: View, i: Item) = if (i.type == Type.SHORTCUT) Apps.launchShortcut(v, i.pkg, i.shortcutId, i.serial) else Apps.launch(v, i.key)
+
+    fun addShortcut(i: Item) {
+        Grid.place(store.items, i, cols, rows)
+        commit()
+    }
+
+    // Lớp phủ
+
+    fun showOverlay(o: Overlay) {
+        if (isFinishing || isDestroyed) return
+        overlays += o
+        if (o is FolderView) o.setPadding(0, insetTop, 0, insetBottom)
+        root.addView(o, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    fun closeOverlay(o: Overlay) {
+        if (!overlays.remove(o)) return
+        o.detach()
+        o.onClosed()
+    }
+
+    fun hideKeyboard(v: View) {
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(root.windowToken ?: v.windowToken, 0)
+    }
+
+    private fun openSearch() {
+        drawer.prepare()
+        drawer.settle(true, search = true)
+    }
+
+    fun pickCity() = chooseCity {
+        // Đổi thành phố là thay đổi nhỏ, không cần dựng lại cả màn hình
+        signature = Prefs.signature()
+        tick()
+    }
+
+    fun enableCalendar() {
+        Prefs.set("calendar", true)
+        signature = Prefs.signature()
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) feed?.refresh()
+        else requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CALENDAR)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        if (code != REQ_CALENDAR) return
+        feed?.refresh()
+        if (res.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) {
+            toast(this, "Hãy cho phép quyền Lịch trong thông tin ứng dụng")
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+        }
+    }
+
+    // Cử chỉ từ Workspace và Dock
+
+    override fun onPageScroll(position: Float) {
+        dots.position = position
+        val off = if (feed != null) (1 - position).coerceIn(0f, 1f) else 0f
+        dock.translationX = off * root.width
+        dots.translationX = off * root.width
+        bars()
+    }
+
+    override fun onSwipeUpStart(): Boolean {
+        if (overlays.isNotEmpty() || root.dragging != null) return false
+        drawer.prepare()
+        return true
+    }
+
+    override fun onSwipeUpMove(dy: Float) = drawer.move(-dy / (root.height * .55f).coerceAtLeast(1f))
+    override fun onSwipeUpEnd(velocity: Float) = drawer.settle(if (abs(velocity) > dp(300)) velocity < 0 else drawer.progress > .35f)
+
+    override fun onSwipeDown() {
+        if (dock.expanded) return dock.settle(false)
+        when (Prefs.swipeDown) {
+            "notifications" -> if (!expandNotifications()) openSearch()
+            "search" -> openSearch()
+        }
+    }
+
+    @SuppressLint("WrongConstant", "PrivateApi")
+    private fun expandNotifications() = safe("mở thông báo") {
+        val s = getSystemService("statusbar")
+        Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(s)
+        true
+    } ?: false
+
+    override fun onEmptyLongPress(x: Float, y: Float) {
+        root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        dock.settle(false)
+        showOverlay(HomePanel(this, p))
+    }
+
+    fun openWallpaper() = open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Chọn hình nền"))
+    fun openSettings() = open(Intent(this, SettingsActivity::class.java))
+
+    // Nhấn giữ, kéo và thả
+
+    fun lift(v: View, i: Item, source: Source) {
+        if (root.dragging != null) return
+        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        if (!Prefs.locked) root.arm(Lift(v, i, source))
+        val app = i.type == Type.APP
+        val shortcuts = if (!app) emptyList() else Apps.shortcuts(i.pkg, i.serial).sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank })).take(4)
+            .map { Item(Type.SHORTCUT, "${i.pkg}/#${i.serial}", (it.shortLabel ?: it.longLabel ?: "").toString(), shortcutId = it.id) }
+            .filter { it.title.isNotBlank() }
+        val acts = mutableListOf<MenuAction>()
+        if (source == Source.DRAWER) {
+            if (!Prefs.locked) acts += MenuAction("Thêm vào màn hình chính", R.drawable.ic_home) {
+                Grid.place(store.items, i, cols, rows, (workspace.page - firstHome).coerceAtLeast(0))
+                commit()
+                toast(this, "Đã thêm ${i.title}")
+            }
+            acts += if (i.key in Prefs.hidden) MenuAction("Bỏ ẩn", R.drawable.ic_hide) { hide(i, false) } else MenuAction("Ẩn khỏi ngăn ứng dụng", R.drawable.ic_hide) { hide(i, true) }
+        } else {
+            if (i.type == Type.WIDGET && !CrashGuard.safeMode && !Prefs.locked) acts += MenuAction("Đổi kích thước", R.drawable.ic_resize) {
+                cells(firstHome + i.page)?.let { showOverlay(Resizer(this, p, it, i)) }
+            }
+            if (!Prefs.locked) acts += MenuAction("Bỏ khỏi màn hình", R.drawable.ic_remove) { removeItem(i) }
+        }
+        if (app) {
+            acts += MenuAction("Thông tin ứng dụng", R.drawable.ic_info) { Apps.details(i.key, i.serial) }
+            if (removable(i)) acts += MenuAction("Gỡ cài đặt", R.drawable.ic_delete) { Apps.uninstall(this, i.key) }
+        }
+        if (Prefs.locked && !app) return toast(this, "Bố cục đang khóa. Mở khóa trong Cài đặt Hiên.")
+        overlays.filterIsInstance<Menu>().forEach(::closeOverlay)
+        showOverlay(Menu(this, p, v, shortcuts, acts) { launchItem(v, it) })
+    }
+
+    private fun removable(i: Item): Boolean {
+        val info = Apps.get(i.key)?.activity?.applicationInfo ?: return false
+        return info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM == 0
+    }
+
+    private fun hide(i: Item, on: Boolean) {
+        Prefs.setHidden(if (on) Prefs.hidden + i.key else Prefs.hidden - i.key)
+        signature = Prefs.signature()
+        drawer.refresh()
+        toast(this, if (on) "Đã ẩn ${i.title}. Gõ đủ tên khi tìm kiếm để mở." else "Đã bỏ ẩn ${i.title}")
+    }
+
+    private fun removeItem(i: Item) {
+        overlays.toList().forEach(::closeOverlay)
+        val pkg = i.pkg
+        Grid.remove(store.items, i)
+        if (i.type == Type.WIDGET) widgets.delete(i.widgetId)
+        if (i.type == Type.SHORTCUT) Apps.pin(pkg, i.serial, store.items.flatMap { it.children + it }.filter { it.type == Type.SHORTCUT && it.pkg == pkg && it.serial == i.serial }.map { it.shortcutId })
+        commit()
+    }
+
+    private var hoverSide = 0
+    private val flip = object : Runnable {
+        override fun run() {
+            if (root.dragging == null || hoverSide == 0) return
+            if (hoverSide == 2) dock.settle(true)
+            else {
+                val to = workspace.page + hoverSide
+                if (to in firstHome until workspace.childCount) workspace.setPage(to, true)
+                root.postDelayed(this, 900)
+            }
+        }
+    }
+
+    override fun onDragStart(l: Lift) {
+        overlays.toList().forEach(::closeOverlay)
+        if (drawer.isOpen) drawer.settle(false)
+        if (l.source == Source.HOME) l.view.visibility = View.INVISIBLE
+        // Luôn có sẵn một trang trống ở cuối để thả sang
+        if (store.items.any { it.page == workspace.childCount - 1 - firstHome }) {
+            workspace.addView(page())
+            dots.count = workspace.childCount
+        }
+        if (workspace.page < firstHome) workspace.setPage(firstHome, true)
+        dropBar.uninstall.visibility = if (l.item.type == Type.APP && removable(l.item)) View.VISIBLE else View.GONE
+        dropBar.remove.text = if (l.source == Source.DRAWER) "Thôi" else "Bỏ khỏi màn hình"
+        dropBar.visibility = View.VISIBLE
+        dropBar.bringToFront()
+    }
+
+    private class Spot(val cells: CellLayout, val page: Int, val x: Int, val y: Int, val onto: Item?, val ok: Boolean)
+
+    private fun overDock(y: Float) = y > dock.top + dock.translationY
+
+    private fun spot(item: Item, px: Float, py: Float): Spot? {
+        val inDock = overDock(py)
+        val grid = if (inDock) dock.grid else cells(workspace.page) ?: return null
+        val page = if (inDock) DOCK else workspace.page - firstHome
+        if (inDock && item.type !in setOf(Type.APP, Type.SHORTCUT, Type.FOLDER)) return null
+        val gx = if (inDock) px - dock.left - grid.left else px
+        val gy = if (inDock) py - dock.top - dock.translationY - grid.top else py
+        val rowsHere = if (inDock) (if (dock.expanded) 2 else 1) else grid.rows
+        val w = item.w.coerceAtMost(grid.cols)
+        val h = item.h.coerceAtMost(rowsHere)
+        var (x, y) = grid.cellAt(gx, gy)
+        y = y.coerceAtMost(rowsHere - 1)
+        if (w > 1 || h > 1) {
+            val o = root.ghostOrigin()
+            val c = grid.cellAt(o.first + grid.cellW / 2f, o.second + grid.cellH / 2f)
+            x = c.first.coerceAtMost(grid.cols - w)
+            y = c.second.coerceAtMost(rowsHere - h)
+        } else if (item.type == Type.APP || item.type == Type.SHORTCUT) {
+            val under = store.items.find { it !== item && it.page == page && Grid.overlaps(it, x, y, 1, 1) }
+            if (under != null && under.type in setOf(Type.APP, Type.SHORTCUT, Type.FOLDER)) return Spot(grid, page, x, y, under, true)
+        }
+        if (Grid.free(store.items, page, x, y, w, h, grid.cols, rowsHere, item)) return Spot(grid, page, x, y, null, true)
+        val near = Grid.nearest(store.items, page, x, y, w, h, grid.cols, rowsHere, item)
+        return if (near != null) Spot(grid, page, near.first, near.second, null, true) else Spot(grid, page, x, y, null, false)
+    }
+
+    private fun clearHints() {
+        dock.grid.clearHighlight()
+        for (i in firstHome until workspace.childCount) cells(i)?.clearHighlight()
+    }
+
+    override fun onDragMove(x: Float, y: Float) {
+        clearHints()
+        val hit = dropBar.hit(x, y)
+        dropBar.hover(hit)
+        val side = when {
+            hit != null -> 0
+            overDock(y) -> if (dock.expandable && !dock.expanded) 2 else 0
+            x < dp(28) -> -1
+            x > root.width - dp(28) -> 1
+            else -> 0
+        }
+        if (side != hoverSide) {
+            hoverSide = side
+            root.removeCallbacks(flip)
+            if (side != 0) root.postDelayed(flip, 550)
+        }
+        val item = root.dragging?.item ?: return
+        if (hit == null) spot(item, x, y)?.let { it.cells.highlight(it.x, it.y, if (it.onto != null) 1 else item.w, if (it.onto != null) 1 else item.h, it.ok) }
+    }
+
+    override fun onDrop(l: Lift, x: Float, y: Float, cancelled: Boolean) {
+        root.removeCallbacks(flip)
+        hoverSide = 0
+        clearHints()
+        val item = l.item
+        val hit = if (cancelled) null else dropBar.hit(x, y)
+        dropBar.visibility = View.GONE
+        val s = if (cancelled || hit != null) null else spot(item, x, y)
+        when {
+            cancelled -> {}
+            hit === dropBar.uninstall -> Apps.uninstall(this, item.key)
+            hit === dropBar.remove -> if (l.source != Source.DRAWER) return removeItem(item)
+            s == null || !s.ok -> toast(this, "Không còn chỗ ở đây")
+            else -> place(item, s)
+        }
+        commit()
+    }
+
+    private fun place(item: Item, s: Spot) {
+        if (item !in store.items) {
+            // Đến từ thư mục hoặc ngăn ứng dụng
+            store.items.find { item in it.children }?.let { f ->
+                if (f === s.onto) return
+                f.children.remove(item)
+                Grid.dissolve(store.items, f)
+            }
+        }
+        val onto = s.onto
+        if (onto != null && onto in store.items) {
+            store.items.remove(item)
+            if (onto.type == Type.FOLDER) {
+                if (onto.children.none { IconCache.idOf(it) == IconCache.idOf(item) }) onto.children += item
+            } else if (IconCache.idOf(onto) != IconCache.idOf(item)) { // hai mục trùng nhau thì chỉ giữ một
+                store.items.remove(onto)
+                store.items += Item(Type.FOLDER, page = onto.page, x = onto.x, y = onto.y, children = mutableListOf(onto, item))
+            }
+            return
+        }
+        item.page = s.page
+        item.x = s.x
+        item.y = s.y
+        item.w = item.w.coerceAtMost(s.cells.cols)
+        if (item !in store.items) store.items += item
+    }
+
+    // Tiện ích
+
+    private var pendingWidget: Int
+        get() = safe("tiện ích chờ") { Prefs.sp.getInt("pendingWidget", 0) } ?: 0
+        set(v) = Prefs.set("pendingWidget", v)
+
+    private fun cellSize(): Pair<Int, Int> {
+        val c = cells(firstHome)
+        return if (c != null && c.width > 0) c.cellW to c.cellH else dp(72) to dp(90)
+    }
+
+    fun spanOf(i: AppWidgetProviderInfo): Pair<Int, Int> = cellSize().let { widgets.span(i, it.first, it.second, cols, rows) }
+
+    fun addBuiltin(t: Type) = drop(Item(t, w = cols, h = 1))
+
+    private fun drop(i: Item) {
+        val here = (workspace.page - firstHome).coerceAtLeast(0)
+        Grid.place(store.items, i, cols, rows, here)
+        commit()
+        workspace.setPage(firstHome + i.page, true)
+    }
+
+    @Suppress("DEPRECATION")
+    fun addWidget(info: AppWidgetProviderInfo) {
+        val m = widgets.manager ?: return toast(this, "Máy này không hỗ trợ tiện ích")
+        val id = safe("cấp mã tiện ích") { widgets.host.allocateAppWidgetId() } ?: return toast(this, "Không thêm được tiện ích")
+        pendingWidget = id
+        if (safe("gắn tiện ích") { m.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null) } == true) return configure(id)
+        val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+        if (safe("xin gắn tiện ích") { startActivityForResult(i, REQ_BIND) } == null) dropWidget(id)
+    }
+
+    private fun configure(id: Int) {
+        val info = widgets.info(id) ?: return dropWidget(id)
+        val optional = Build.VERSION.SDK_INT >= 28 && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info.configure == null || optional) return finishWidget(id)
+        if (safe("cấu hình tiện ích") { widgets.host.startAppWidgetConfigureActivityForResult(this, id, 0, REQ_CONFIGURE, null) } == null) dropWidget(id)
+    }
+
+    private fun finishWidget(id: Int) {
+        val info = widgets.info(id) ?: return dropWidget(id)
+        pendingWidget = 0
+        val (w, h) = spanOf(info)
+        drop(Item(Type.WIDGET, "${info.provider.packageName}/", safe("tên") { info.loadLabel(packageManager) }.orEmpty(), w = w, h = h, widgetId = id))
+    }
+
+    private fun dropWidget(id: Int, say: Boolean = true) {
+        pendingWidget = 0
+        widgets.delete(id)
+        if (say) toast(this, "Không thêm được tiện ích này")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(code, result, data)
+        val id = pendingWidget
+        if (id == 0 || (code != REQ_BIND && code != REQ_CONFIGURE)) return
+        if (result != RESULT_OK) dropWidget(id, say = false) else if (code == REQ_BIND) configure(id) else finishWidget(id)
+    }
+
+    // Nút nhanh trong dock
+
+    private var torchOn = false
+    private var torchView: android.widget.ImageView? = null
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(id: String, on: Boolean) {
+            torchOn = on
+            torchView?.let { paintQuick(it, on) }
+        }
+    }
+
+    private fun paintQuick(v: android.widget.ImageView, on: Boolean) {
+        v.background = ripple(if (on) p.accent else p.field, dp(24).toFloat(), p.dark)
+        v.imageTintList = tint(if (on) p.onAccent else p.text)
+    }
+
+    private fun fillQuick() {
+        fun panel(q: String, old: String) = Intent(if (Build.VERSION.SDK_INT >= 29) q else old)
+        fun add(icon: Int, name: String, run: () -> Unit): android.widget.ImageView {
+            val b = icon(icon, p.text, name).apply { setPadding(dp(12), dp(12), dp(12), dp(12)); setOnClickListener { run() } }
+            paintQuick(b, false)
+            dock.quick.addView(column {
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(b, lp(dp(48), dp(48)))
+                addView(label(name, 11, p.dim, Font.medium(context)), lp(WRAP, WRAP, t = dp(6)))
+            }, lp(0, WRAP, 1f))
+            return b
+        }
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) {
+            torchView = add(R.drawable.ic_torch, "Đèn pin") { toggleTorch() }
+            safe("theo dõi đèn pin") { getSystemService(CameraManager::class.java).registerTorchCallback(torchCallback, Exec.main) }
+        }
+        add(R.drawable.ic_wifi, "Mạng") { open(panel("android.settings.panel.action.INTERNET_CONNECTIVITY", Settings.ACTION_WIFI_SETTINGS)) }
+        add(R.drawable.ic_bluetooth, "Bluetooth") { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        add(R.drawable.ic_volume, "Âm lượng") { open(panel("android.settings.panel.action.VOLUME", Settings.ACTION_SOUND_SETTINGS)) }
+        add(R.drawable.ic_settings, "Cài đặt") { open(Intent(Settings.ACTION_SETTINGS)) }
+    }
+
+    private fun toggleTorch() {
+        val ok = safe("đèn pin") {
+            val cm = getSystemService(CameraManager::class.java)
+            val id = cm.cameraIdList.first { cm.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+            cm.setTorchMode(id, !torchOn)
+        }
+        if (ok == null) toast(this, "Không bật được đèn pin lúc này")
+    }
+
+    private fun safeModeNotice() = root.post {
+        confirm("Hiên đang ở chế độ an toàn", "Hiên vừa gặp lỗi nhiều lần liên tiếp nên đã tạm tắt tiện ích và bảng tin để máy vẫn dùng được. Bố cục của bạn còn nguyên.\n\nNhật ký lỗi nằm trong Cài đặt Hiên.", "Bật lại đầy đủ", "Để sau") {
+            CrashGuard.leaveSafeMode()
+            recreate()
+        }
+    }
+
+    companion object {
+        /** Màn hình chính đang sống, để màn hình ghim lối tắt thêm thẳng vào. */
+        @SuppressLint("StaticFieldLeak")
+        var current: LauncherActivity? = null
+            private set
+        private const val REQ_BIND = 11
+        private const val REQ_CONFIGURE = 12
+        private const val REQ_CALENDAR = 13
+    }
+}
+
+/** Bảng dưới cùng khi nhấn giữ chỗ trống. */
+@SuppressLint("ViewConstructor")
+class HomePanel(host: LauncherActivity, p: Palette) : Overlay(host, 0x59000000) {
+    init {
+        val card = host.row {
+            background = round(p.card, dp(28).toFloat())
+            setPadding(dp(8), dp(16), dp(8), dp(16))
+            isClickable = true
+        }
+        fun add(icon: Int, name: String, run: () -> Unit) = card.addView(host.column {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(8), 0, dp(8))
+            background = host.ripple(0, dp(18).toFloat(), p.dark)
+            addView(host.icon(icon, p.accent), lp(dp(28), dp(28)))
+            addView(host.label(name, 13, p.text, Font.medium(host)), lp(WRAP, WRAP, t = dp(8)))
+            setOnClickListener { close(); run() }
+        }, lp(0, WRAP, 1f))
+        add(R.drawable.ic_wallpaper, "Hình nền") { host.openWallpaper() }
+        add(R.drawable.ic_widgets, "Tiện ích") { if (Prefs.locked) toast(host, "Bố cục đang khóa. Mở khóa trong Cài đặt Hiên.") else host.showOverlay(WidgetPicker(host, p)) }
+        add(R.drawable.ic_settings, "Cài đặt Hiên") { host.openSettings() }
+        addView(card, LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), host.insetBottom + dp(12)) })
+        card.translationY = dp(60).toFloat()
+        card.animate().translationY(0f).setDuration(180).start()
+    }
+}
+
+/** Lời chào lần đầu, kèm nút đặt làm màn hình chính. */
+@SuppressLint("ViewConstructor")
+class Welcome(host: LauncherActivity, p: Palette) : Overlay(host, 0x99000000.toInt()) {
+    init {
+        val tips = listOf(
+            R.drawable.ic_apps to "Vuốt lên ở giữa màn hình để mở mọi ứng dụng.",
+            R.drawable.ic_dock to "Vuốt dock lên một nấc để thấy hàng thứ hai và các nút nhanh.",
+            R.drawable.ic_page to "Vuốt sang phải để xem bảng tin: lịch, việc cần làm, ghi chú.",
+            R.drawable.ic_gesture to "Nhấn giữ biểu tượng để dời chỗ, chồng hai cái lên nhau để tạo thư mục.",
+        )
+        val card = host.column {
+            background = round(p.card, dp(28).toFloat())
+            setPadding(dp(24), dp(26), dp(24), dp(18))
+            isClickable = true
+            addView(host.label("Chào mừng bạn đến với Hiên", 21, p.text, Font.bold(host), 2))
+            for ((i, t) in tips) addView(host.row {
+                addView(host.icon(i, p.accent), lp(dp(24), dp(24), r = dp(14)))
+                addView(host.label(t, 15, p.text, lines = 4).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(0, WRAP, 1f))
+            }, lp(MATCH, WRAP, t = dp(18)))
+            if (!host.isHome()) {
+                addView(host.pill("Đặt làm màn hình chính", p, true) { close(); host.becomeHome() }, lp(MATCH, dp(50), t = dp(24)))
+                addView(host.pill("Dùng thử trước", p) { close() }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(MATCH, dp(48), t = dp(4)))
+            } else addView(host.pill("Bắt đầu", p, true) { close() }, lp(MATCH, dp(50), t = dp(24)))
+        }
+        addView(android.widget.ScrollView(host).apply { addView(card); isFillViewport = false },
+            LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(20), host.insetTop, dp(20), host.insetBottom) })
+    }
+
+    override fun onClosed() = Prefs.set("welcomed", true)
+}

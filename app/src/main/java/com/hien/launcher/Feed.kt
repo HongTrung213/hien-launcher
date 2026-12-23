@@ -1,0 +1,236 @@
+package com.hien.launcher
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ContentUris
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.CalendarContract
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+
+/** Việc cần làm và ghi chú, chỉ nằm trên máy. */
+object Notebook {
+    class Task(var text: String, var done: Boolean)
+    val tasks = mutableListOf<Task>()
+    val notes = mutableListOf<String>()
+    private var loaded = false
+
+    fun load() {
+        if (loaded) return
+        loaded = true
+        safe("đọc sổ tay") { decode(Prefs.sp.getString("notebook", "{}")!!) }
+    }
+
+    fun decode(s: String) {
+        val o = JSONObject(s)
+        tasks.clear()
+        notes.clear()
+        o.optJSONArray("tasks")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { tasks += Task(it.getString("t"), it.optBoolean("d")) } }
+        o.optJSONArray("notes")?.let { a -> for (i in 0 until a.length()) notes += a.getString(i) }
+    }
+
+    fun encode(): String = JSONObject()
+        .put("tasks", JSONArray(tasks.map { JSONObject().put("t", it.text).put("d", it.done) }))
+        .put("notes", JSONArray(notes)).toString()
+
+    fun save() = Prefs.set("notebook", encode())
+}
+
+/** Bảng tin bên trái màn hình chính: lời chào, ứng dụng hay dùng, lịch, việc cần làm, ghi chú. */
+@SuppressLint("ViewConstructor", "SetTextI18n")
+class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollView(host) {
+    private val box = host.column()
+    private val greeting = host.label("", 26, p.text, Font.bold(host))
+    private val dateLine = host.label("", 15, p.dim, lines = 2)
+    private val weather = host.row()
+    private val often = host.row()
+    private val oftenCard = card("Hay dùng", R.drawable.ic_apps, null, often)
+    private val events = host.column()
+    private val tasks = host.column()
+    private val notes = host.column()
+
+    init {
+        setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xF2))
+        isVerticalScrollBarEnabled = false
+        isFillViewport = true
+        Notebook.load()
+        box.addView(greeting, lp(MATCH, WRAP, l = dp(4)))
+        box.addView(dateLine, lp(MATCH, WRAP, l = dp(4), t = dp(6), b = dp(6)))
+        weather.setOnClickListener { host.pickCity() }
+        weather.minimumHeight = dp(48)
+        box.addView(weather, lp(MATCH, WRAP, l = dp(4)))
+        box.addView(oftenCard)
+        box.addView(card("Lịch", R.drawable.ic_calendar, "Thêm sự kiện" to {
+            host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
+        }, events))
+        box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { editTask(null) }, tasks))
+        box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { editNote(-1) }, notes))
+        addView(box)
+    }
+
+    fun insets(top: Int, bottom: Int) = box.setPadding(dp(16), top + dp(20), dp(16), bottom + dp(24))
+
+    private fun card(title: String, icon: Int, action: Pair<String, () -> Unit>?, body: View) = host.column {
+        background = round(p.card, dp(22).toFloat())
+        setPadding(dp(16), dp(6), dp(8), dp(12))
+        layoutParams = lp(MATCH, WRAP, t = dp(12))
+        addView(host.row {
+            minimumHeight = dp(48)
+            addView(host.icon(icon, p.accent), lp(dp(20), dp(20), r = dp(10)))
+            addView(host.label(title, 16, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+            if (action != null) addView(host.iconButton(R.drawable.ic_add, p.accent, action.first, p.dark, action.second), lp(dp(48), dp(48)))
+        })
+        addView(body, lp(MATCH, WRAP, r = dp(8)))
+    }
+
+    fun refresh() {
+        tick()
+        fillOften()
+        fillEvents()
+        fillTasks()
+        fillNotes()
+    }
+
+    fun tick() {
+        val c = Calendar.getInstance()
+        val l = Lunar.of(c)
+        greeting.text = Time.greeting(c.get(Calendar.HOUR_OF_DAY))
+        dateLine.text = "${Time.date(c)}, âm lịch ${l.day} tháng ${l.month}${if (l.leap) " nhuận" else ""} năm ${l.yearName}"
+        weather.removeAllViews()
+        val w = Weather.now
+        weather.addView(host.icon(if (w != null) Weather.icon(w) else R.drawable.ic_partly, p.accent), lp(dp(24), dp(24), r = dp(10)))
+        weather.addView(host.label(when {
+            w != null -> "${w.temp}° ${Weather.describe(w.code).lowercase(VI)} ở ${Prefs.city}, từ ${w.min}° đến ${w.max}°"
+            Prefs.city.isEmpty() -> "Chọn thành phố để xem thời tiết"
+            else -> "Chưa tải được thời tiết ${Prefs.city}"
+        }, 15, p.text), lp(0, WRAP, 1f))
+    }
+
+    private fun fillOften() {
+        often.removeAllViews()
+        val apps = Usage.frequent(5)
+        oftenCard.visibility = if (apps.isEmpty()) GONE else VISIBLE
+        for (i in 0 until 5) {
+            val a = apps.getOrNull(i)
+            val v = if (a == null) View(host) else BubbleView(host).apply {
+                style(p.text, false, dp(46), true)
+                bind(a)
+                setOnClickListener { Apps.launch(it, a.key) }
+            }
+            often.addView(v, lp(0, dp(78), 1f))
+        }
+    }
+
+    private fun line(text: String, sub: String? = null, click: () -> Unit) = host.column {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(48)
+        background = host.ripple(0, dp(12).toFloat(), p.dark)
+        addView(host.label(text, 15, p.text, lines = 3))
+        if (sub != null) addView(host.label(sub, 13, p.dim), lp(WRAP, WRAP, t = dp(3)))
+        setOnClickListener { click() }
+    }
+
+    private fun hint(s: String) = host.label(s, 14, p.dim, lines = 3).apply { setPadding(0, dp(4), 0, dp(8)) }
+
+    private class Event(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean)
+
+    private fun fillEvents() {
+        val granted = host.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        if (!Prefs.calendar || !granted) {
+            events.removeAllViews()
+            events.addView(hint("Hiện các sự kiện trong 7 ngày tới từ lịch trên máy."))
+            events.addView(host.pill("Bật thẻ lịch", p) { host.enableCalendar() }, lp(WRAP, dp(44)))
+            return
+        }
+        val cr = host.contentResolver
+        Exec.io.execute {
+            val now = System.currentTimeMillis()
+            val found = safe("đọc lịch") {
+                val u = CalendarContract.Instances.CONTENT_URI.buildUpon()
+                ContentUris.appendId(u, now)
+                ContentUris.appendId(u, now + 7 * 86_400_000L)
+                val cols = arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.ALL_DAY)
+                cr.query(u.build(), cols, "${CalendarContract.Instances.VISIBLE}=1", null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+                    val out = mutableListOf<Event>()
+                    while (c.moveToNext() && out.size < 4) out += Event(c.getLong(0), c.getString(1).orEmpty().ifBlank { "(Không có tiêu đề)" }, c.getLong(2), c.getLong(3), c.getInt(4) == 1)
+                    out
+                }
+            }
+            Exec.main.post {
+                events.removeAllViews()
+                if (found == null) events.addView(hint("Không đọc được lịch trên máy."))
+                else if (found.isEmpty()) events.addView(hint("Không có sự kiện nào trong 7 ngày tới."))
+                found?.forEach { e ->
+                    events.addView(line(e.title, eventTime(e)) {
+                        host.open(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, e.id))
+                            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, e.end))
+                    })
+                }
+            }
+        }
+    }
+
+    private fun eventTime(e: Event): String {
+        // Sự kiện cả ngày được lưu theo giờ UTC
+        val c = Calendar.getInstance(if (e.allDay) java.util.TimeZone.getTimeZone("UTC") else java.util.TimeZone.getDefault()).apply { timeInMillis = e.begin }
+        val t = Calendar.getInstance()
+        fun same(a: Calendar) = a.get(Calendar.YEAR) == c.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == c.get(Calendar.DAY_OF_YEAR)
+        val today = same(t)
+        t.add(Calendar.DAY_OF_YEAR, 1)
+        val day = if (today) "Hôm nay" else if (same(t)) "Ngày mai" else Time.date(c)
+        return if (e.allDay) "$day, cả ngày" else "$day, ${Time.clock(host, c)}"
+    }
+
+    private fun fillTasks() {
+        tasks.removeAllViews()
+        if (Notebook.tasks.isEmpty()) tasks.addView(hint("Chưa có việc nào. Chạm dấu cộng để thêm."))
+        for (t in Notebook.tasks.sortedBy { it.done }) tasks.addView(host.row {
+            addView(host.iconButton(if (t.done) R.drawable.ic_done else R.drawable.ic_circle, if (t.done) p.accent else p.dim,
+                if (t.done) "Đánh dấu chưa xong: ${t.text}" else "Đánh dấu đã xong: ${t.text}", p.dark) {
+                t.done = !t.done
+                Notebook.save()
+                fillTasks()
+            }, lp(dp(48), dp(48), l = -dp(12)))
+            addView(host.label(t.text, 15, if (t.done) p.dim else p.text, lines = 3).apply {
+                if (t.done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                minHeight = dp(48)
+                gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener { editTask(t) }
+            }, lp(0, WRAP, 1f))
+        })
+        if (Notebook.tasks.any { it.done }) tasks.addView(host.pill("Xóa việc đã xong", p) {
+            Notebook.tasks.removeAll { it.done }
+            Notebook.save()
+            fillTasks()
+        }, lp(WRAP, dp(44), t = dp(4)))
+    }
+
+    private fun editTask(t: Notebook.Task?) = host.ask(if (t == null) "Thêm việc" else "Sửa việc", t?.text.orEmpty(), "Việc cần làm", false,
+        if (t == null) null else { -> Notebook.tasks.remove(t); Notebook.save(); fillTasks() }) { s ->
+        if (t == null) Notebook.tasks.add(0, Notebook.Task(s, false)) else t.text = s
+        Notebook.save()
+        fillTasks()
+    }
+
+    private fun fillNotes() {
+        notes.removeAllViews()
+        if (Notebook.notes.isEmpty()) notes.addView(hint("Chưa có ghi chú nào. Chạm dấu cộng để viết."))
+        Notebook.notes.forEachIndexed { i, n -> notes.addView(line(n) { editNote(i) }) }
+    }
+
+    private fun editNote(i: Int) = host.ask(if (i < 0) "Ghi chú mới" else "Sửa ghi chú", Notebook.notes.getOrNull(i).orEmpty(), "Nội dung", true,
+        if (i < 0) null else { -> Notebook.notes.removeAt(i); Notebook.save(); fillNotes() }) { s ->
+        if (i < 0) Notebook.notes.add(0, s) else Notebook.notes[i] = s
+        Notebook.save()
+        fillNotes()
+    }
+}

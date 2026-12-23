@@ -1,0 +1,371 @@
+package com.hien.launcher
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlin.math.abs
+
+/** Ngăn ứng dụng: ô tìm kiếm, hàng mở gần đây, danh sách theo chữ cái và thanh chữ để nhảy nhanh. */
+@SuppressLint("ViewConstructor", "NotifyDataSetChanged")
+class Drawer(private val host: LauncherActivity, private val p: Palette) : LinearLayout(host) {
+    private sealed class Row {
+        class Head(val text: String) : Row()
+        class App(val app: AppInfo) : Row()
+        class Action(val text: String, val icon: Int, val run: () -> Unit) : Row()
+    }
+
+    private val rows = mutableListOf<Row>()
+    private val list = RecyclerView(host)
+    private val field = EditText(host)
+    private val clear = host.iconButton(R.drawable.ic_close, p.dim, "Xóa chữ đang tìm", p.dark) { field.setText("") }
+    private val letters = LetterBar(host, p) { jump(it) }
+    private val adapter = Adapter()
+    private val cols = if (Prefs.drawerList) 1 else Prefs.drawerCols
+    private var anim: ValueAnimator? = null
+
+    /** 0 là đóng, 1 là mở hết. */
+    var progress = 0f
+        private set
+    var onProgress: (Float) -> Unit = {}
+    val isOpen get() = progress > 0f
+
+    init {
+        orientation = VERTICAL
+        setBackgroundColor(p.ground)
+        isClickable = true
+        visibility = INVISIBLE
+
+        val bar = host.row {
+            background = round(p.card, dp(26).toFloat())
+            setPadding(dp(16), 0, dp(4), 0)
+            addView(host.icon(R.drawable.ic_search, p.accent), lp(dp(22), dp(22), r = dp(10)))
+            addView(field, lp(0, MATCH, 1f))
+            addView(clear, lp(dp(48), dp(48)))
+        }
+        field.apply {
+            background = null
+            hint = "Tìm ứng dụng hoặc trên web"
+            setHintTextColor(p.dim)
+            setTextColor(p.text)
+            textSize = 16f
+            typeface = Font.regular(host)
+            setPadding(0, 0, 0, 0)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOnEditorActionListener { _, _, _ -> runFirst(); true }
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = refresh()
+            })
+        }
+        addView(bar, lp(MATCH, dp(52), l = dp(16), t = dp(10), r = dp(16), b = dp(6)))
+
+        list.layoutManager = GridLayoutManager(host, cols).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(i: Int) = if (rows.getOrNull(i) is Row.App) 1 else cols
+            }
+        }
+        list.adapter = adapter
+        list.itemAnimator = null
+        list.clipToPadding = false
+        list.setPadding(dp(8), 0, dp(4), dp(24))
+        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(r: RecyclerView, dx: Int, dy: Int) = markLetter()
+            override fun onScrollStateChanged(r: RecyclerView, s: Int) {
+                if (s == RecyclerView.SCROLL_STATE_DRAGGING) keyboard(false)
+            }
+        })
+        addView(host.row {
+            addView(list, lp(0, MATCH, 1f))
+            addView(letters, lp(dp(28), MATCH))
+        }, lp(MATCH, 0, 1f))
+        refresh()
+    }
+
+    fun insets(top: Int, bottom: Int) {
+        setPadding(0, top, 0, 0)
+        list.setPadding(list.paddingLeft, 0, list.paddingRight, bottom + dp(24))
+        letters.setPadding(0, dp(8), dp(4), bottom + dp(8))
+    }
+
+    fun refresh() {
+        val q = VietText.plain(field.text.toString())
+        val raw = field.text.toString().trim()
+        rows.clear()
+        clear.visibility = if (field.text.isEmpty()) INVISIBLE else VISIBLE
+        if (raw.isEmpty()) {
+            if (Prefs.drawerRecent && !Prefs.drawerList) {
+                val r = Usage.recent(cols)
+                if (r.size == cols) {
+                    rows += Row.Head("Mở gần đây")
+                    r.mapTo(rows) { Row.App(it) }
+                }
+            }
+            var last = ""
+            for (a in Apps.visible()) {
+                if (a.letter != last) {
+                    last = a.letter
+                    rows += Row.Head(last)
+                }
+                rows += Row.App(a)
+            }
+        } else {
+            // Ứng dụng ẩn vẫn tìm được khi gõ đủ tên
+            val hidden = Prefs.hidden
+            Apps.all.mapNotNull { a ->
+                val s = if (q.isEmpty()) -1 else VietText.score(a.plain, q)
+                if (s < 0 || (a.key in hidden && s != 0)) null else a to s
+            }.sortedBy { it.second }.mapTo(rows) { Row.App(it.first) }
+            if (rows.isEmpty()) rows += Row.Head("Không có ứng dụng nào tên “$raw”")
+            rows += Row.Action("Tìm “$raw” trên web", R.drawable.ic_web) { host.webSearch(raw) }
+            rows += Row.Action("Tìm “$raw” trong CH Play", R.drawable.ic_store) {
+                host.open(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(raw) + "&c=apps")), "Máy không có CH Play")
+            }
+        }
+        letters.visibility = if (raw.isEmpty()) VISIBLE else GONE
+        letters.letters = rows.mapNotNull { (it as? Row.Head)?.text }.filter { it.length == 1 }
+        adapter.notifyDataSetChanged()
+        if (raw.isNotEmpty()) list.scrollToPosition(0)
+        post { markLetter() }
+    }
+
+    private fun runFirst() {
+        when (val r = rows.firstOrNull { it !is Row.Head }) {
+            is Row.App -> Apps.launch(null, r.app.key)
+            is Row.Action -> r.run()
+            else -> {}
+        }
+    }
+
+    private fun jump(l: String) {
+        val i = rows.indexOfFirst { it is Row.Head && it.text == l }
+        if (i >= 0) (list.layoutManager as GridLayoutManager).scrollToPositionWithOffset(i, 0)
+    }
+
+    private fun markLetter() {
+        val first = (list.layoutManager as GridLayoutManager).findFirstVisibleItemPosition()
+        if (first < 0) return
+        letters.current = (first downTo 0).firstNotNullOfOrNull { i -> (rows.getOrNull(i) as? Row.Head)?.text?.takeIf { it.length == 1 } } ?: ""
+    }
+
+    private inner class Adapter : RecyclerView.Adapter<Holder>() {
+        override fun getItemCount() = rows.size
+        override fun getItemViewType(i: Int) = when (rows[i]) { is Row.Head -> 0; is Row.App -> 1; is Row.Action -> 2 }
+
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
+            val v: View = when {
+                type == 0 -> host.label("", 13, p.dim, Font.bold(host)).apply {
+                    setPadding(dp(12), dp(14), dp(12), dp(6))
+                    layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+                    androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+                }
+                type == 1 && !Prefs.drawerList -> BubbleView(host).apply {
+                    style(p.text, false, (dp(54) * Prefs.iconSize / 100f).toInt(), true)
+                    layoutParams = RecyclerView.LayoutParams(MATCH, iconPx + dp(38))
+                }
+                else -> host.row {
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    background = host.ripple(0, dp(16).toFloat(), p.dark)
+                    addView(host.icon(R.drawable.ic_apps, p.accent), lp(dp(42), dp(42), r = dp(14)))
+                    addView(host.label("", 16, p.text), lp(0, WRAP, 1f))
+                    minimumHeight = dp(56)
+                    layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+                }
+            }
+            return Holder(v)
+        }
+
+        override fun onBindViewHolder(h: Holder, i: Int) {
+            val v = h.itemView
+            when (val r = rows[i]) {
+                is Row.Head -> (v as android.widget.TextView).text = r.text
+                is Row.App -> {
+                    if (v is BubbleView) v.bind(r.app) else {
+                        val g = v as ViewGroup
+                        val img = g.getChildAt(0) as android.widget.ImageView
+                        (g.getChildAt(1) as android.widget.TextView).text = r.app.label
+                        img.imageTintList = null
+                        img.setImageDrawable(null)
+                        img.tag = r.app.key
+                        IconCache.load(r.app.key) { if (img.tag == r.app.key) img.setImageBitmap(it) }
+                    }
+                    v.setOnClickListener { Apps.launch(it, r.app.key) }
+                    v.setOnLongClickListener { host.lift(it, Item(Type.APP, r.app.key, r.app.label), Source.DRAWER); true }
+                }
+                is Row.Action -> {
+                    val g = v as ViewGroup
+                    val img = g.getChildAt(0) as android.widget.ImageView
+                    img.imageTintList = tint(p.accent)
+                    img.setImageResource(r.icon)
+                    (g.getChildAt(1) as android.widget.TextView).text = r.text
+                    v.setOnClickListener { r.run() }
+                }
+            }
+        }
+    }
+
+    private class Holder(v: View) : RecyclerView.ViewHolder(v)
+
+    // Mở, đóng và kéo
+
+    fun move(v: Float) {
+        progress = v.coerceIn(0f, 1f)
+        visibility = if (progress > 0f) VISIBLE else INVISIBLE
+        translationY = (1 - progress) * height * .6f
+        alpha = (progress * 1.6f).coerceAtMost(1f)
+        onProgress(progress)
+    }
+
+    fun prepare() {
+        anim?.cancel()
+        if (!isOpen) {
+            if (field.text.isNotEmpty()) field.setText("") else refresh()
+            list.scrollToPosition(0)
+        }
+    }
+
+    fun settle(open: Boolean, animate: Boolean = true, search: Boolean = false) {
+        anim?.cancel()
+        if (!open) keyboard(false)
+        val to = if (open) 1f else 0f
+        fun end() {
+            move(to)
+            if (open && search) keyboard(true)
+            if (!open && field.text.isNotEmpty()) field.setText("")
+        }
+        if (!animate || !isAttachedToWindow) return end()
+        var cancelled = false
+        anim = ValueAnimator.ofFloat(progress, to).apply {
+            duration = 240
+            interpolator = DecelerateInterpolator(2f)
+            addUpdateListener { move(it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end() }
+            })
+            start()
+        }
+    }
+
+    private fun keyboard(show: Boolean) {
+        val imm = host.getSystemService(InputMethodManager::class.java) ?: return
+        if (show) {
+            field.requestFocus()
+            imm.showSoftInput(field, 0)
+        } else {
+            field.clearFocus()
+            imm.hideSoftInputFromWindow(windowToken, 0)
+        }
+    }
+
+    private val slop = ViewConfiguration.get(host).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var dragging = false
+    private val fling = Fling()
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX
+                downY = e.rawY
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = e.rawY - downY
+                val onList = e.x < letters.left && e.y > (list.parent as View).top
+                if (!dragging && dy > slop && dy > abs(e.rawX - downX) && onList && !list.canScrollVertically(-1)) {
+                    dragging = true
+                    downY += slop
+                    fling.clear()
+                    anim?.cancel()
+                }
+            }
+        }
+        return dragging
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!dragging) return true
+        fling.add(e, screen = true)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> move(1 - ((e.rawY - downY) / height.coerceAtLeast(1)).coerceAtLeast(0f))
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                move(1 - ((e.rawY - downY) / height.coerceAtLeast(1)).coerceAtLeast(0f))
+                fling.compute()
+                val vy = fling.y
+                settle(vy < dp(500) && progress > .8f)
+                fling.clear()
+                dragging = false
+            }
+        }
+        return true
+    }
+}
+
+/** Thanh chữ cái ở mép phải: chạm hoặc rê để nhảy tới mục. */
+@SuppressLint("ViewConstructor")
+class LetterBar(ctx: Context, private val p: Palette, private val pick: (String) -> Unit) : View(ctx) {
+    var letters: List<String> = emptyList()
+        set(v) { field = v; invalidate() }
+    var current = ""
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
+
+    init { contentDescription = "Nhảy theo chữ cái" }
+
+    private val step get() = minOf((height - paddingTop - paddingBottom) / letters.size.coerceAtLeast(1).toFloat(), dp(26).toFloat())
+    private val top0 get() = paddingTop + (height - paddingTop - paddingBottom - step * letters.size) / 2
+
+    override fun onDraw(c: android.graphics.Canvas) {
+        val s = step
+        paint.textSize = minOf(s * .72f, resources.displayMetrics.density * 12)
+        val x = (width - paddingRight) / 2f
+        letters.forEachIndexed { i, l ->
+            val y = top0 + s * i + s / 2
+            val on = l == current
+            if (on) {
+                paint.color = p.accent
+                c.drawCircle(x, y, minOf(s / 2, dp(10).toFloat()), paint)
+            }
+            paint.color = if (on) p.onAccent else p.dim
+            paint.typeface = if (on) Font.bold(context) else Font.medium(context)
+            c.drawText(l, x, y - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) parent.requestDisallowInterceptTouchEvent(true)
+        if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
+        if (letters.isEmpty() || e.actionMasked == MotionEvent.ACTION_UP) return true
+        val l = letters[((e.y - top0) / step).toInt().coerceIn(0, letters.lastIndex)]
+        if (l != current || e.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (l != current) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            current = l
+            pick(l)
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean = super.performClick()
+}
