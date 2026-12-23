@@ -119,7 +119,7 @@ object Prefs {
     val iconPack get() = str("iconPack", "")
     val iconStyle get() = str("iconStyle", "goc")
     val labelSize get() = int("labelSize", 12, 10..16)
-    val dockLabels get() = bool("dockLabels", labels)
+    val dockLabels get() = bool("dockLabels", false)
     val badges get() = str("badges", "none")
     val cols get() = int("cols", 5, 3..7)
     val rows get() = int("rows", 6, 4..9)
@@ -131,8 +131,10 @@ object Prefs {
     val swipeDown get() = str("swipeDown", "notifications")
     val doubleTap get() = str("doubleTap", "none")
     val dockCols get() = int("dockCols", 5, 3..7)
-    val dockAlpha get() = int("dockAlpha", 80, 0..100)
-    val dockExpand get() = bool("dockExpand", true)
+    val dockExpand get() = bool("dockExpand", false)
+    /** Dock hai nấc luôn cần nền để hàng thứ hai đọc được. */
+    val dockAlpha get() = int("dockAlpha", 0, 0..100).let { if (dockExpand) it.coerceAtLeast(60) else it }
+    val dockRows get() = if (dockExpand) 2 else 1
     val drawerCols get() = int("drawerCols", 4, 3..6)
     val drawerAlpha get() = int("drawerAlpha", 100, 40..100)
     val drawerList get() = bool("drawerList", false)

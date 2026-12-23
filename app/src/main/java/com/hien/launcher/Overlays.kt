@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlin.math.abs
@@ -157,27 +158,35 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
 /** Tấm trượt chọn tiện ích để thêm vào màn hình. */
 @SuppressLint("ViewConstructor")
 class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(host, 0x66000000) {
-    private class Row(val head: String?, val info: AppWidgetProviderInfo? = null, val title: String = "", val sub: String = "", val icon: Int = 0, val pick: () -> Unit = {})
+    /** Tiêu đề nhóm, một tiện ích của Hiên hoặc một tiện ích của ứng dụng khác. */
+    private class Cell(val head: String? = null, val own: Builtin? = null, val info: AppWidgetProviderInfo? = null, val title: String = "", val sub: String = "", val pick: () -> Unit = {})
 
-    private val rows = mutableListOf<Row>()
+    private val items = mutableListOf<Cell>()
     private val list = RecyclerView(host)
     private val pm = host.packageManager
+    private val wide = resources.displayMetrics.widthPixels - dp(56)
 
     init {
         val sheet = host.column {
             background = round(p.ground, dp(28).toFloat())
             isClickable = true
-            addView(host.label("Thêm tiện ích", 20, p.text, Font.bold(host)), lp(MATCH, WRAP, l = dp(20), t = dp(22), r = dp(20), b = dp(8)))
+            addView(host.row {
+                addView(host.label("Thêm tiện ích", 20, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_close, p.dim, "Đóng", p.dark) { close() }, lp(dp(48), dp(48)))
+            }, lp(MATCH, WRAP, l = dp(20), t = dp(10), r = dp(8)))
         }
-        rows += Row("Của Hiên")
-        rows += Row(null, title = "Đồng hồ và thời tiết", sub = "${Prefs.cols} × 1", icon = R.drawable.ic_partly) { close(); host.addBuiltin(Type.CLOCK) }
-        rows += Row(null, title = "Thanh tìm kiếm", sub = "${Prefs.cols} × 1", icon = R.drawable.ic_search) { close(); host.addBuiltin(Type.SEARCH) }
-        list.layoutManager = LinearLayoutManager(host)
+        items += Cell("Của Hiên")
+        for (b in Builtin.entries) items += Cell(own = b, title = b.title, sub = "${Prefs.cols} × ${b.rows}") { close(); host.addBuiltin(b) }
+        list.layoutManager = GridLayoutManager(host, 2).apply {
+            spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(i: Int) = if (items[i].info == null) 2 else 1
+            }
+        }
         list.adapter = adapter
         list.clipToPadding = false
         list.setPadding(dp(12), 0, dp(12), host.insetBottom + dp(40))
         sheet.addView(list, lp(MATCH, 0, 1f))
-        addView(sheet, LayoutParams(MATCH, MATCH).apply { topMargin = host.insetTop + dp(56); bottomMargin = -dp(28) })
+        addView(sheet, LayoutParams(MATCH, MATCH).apply { topMargin = host.insetTop + dp(40); bottomMargin = -dp(28) })
         sheet.translationY = dp(120).toFloat()
         sheet.animate().translationY(0f).setDuration(200).start()
         load()
@@ -187,20 +196,20 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
         val m = host.widgets.manager ?: return
         Exec.io.execute {
             val found = safe("liệt kê tiện ích") { m.installedProviders } ?: emptyList()
-            val more = mutableListOf<Row>()
+            val more = mutableListOf<Cell>()
             found.groupBy { it.provider.packageName }.map { (pkg, l) ->
                 (safe("tên") { pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString() } ?: pkg) to l
             }.sortedBy { VietText.plain(it.first) }.forEach { (label, l) ->
-                more += Row(label)
+                more += Cell(label)
                 for (i in l) {
                     val (w, h) = host.spanOf(i)
-                    more += Row(null, i, safe("tên") { i.loadLabel(pm) } ?: label, "$w × $h") { close(); host.addWidget(i) }
+                    more += Cell(info = i, title = safe("tên") { i.loadLabel(pm) } ?: label, sub = "$w × $h") { close(); host.addWidget(i) }
                 }
             }
             Exec.main.post {
                 if (!isAttachedToWindow) return@post
-                val at = rows.size
-                rows += more
+                val at = items.size
+                items += more
                 list.adapter?.notifyItemRangeInserted(at, more.size)
             }
         }
@@ -209,48 +218,49 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
     private class Holder(v: View) : RecyclerView.ViewHolder(v)
 
     private val adapter get() = object : RecyclerView.Adapter<Holder>() {
-        override fun getItemCount() = rows.size
-        override fun getItemViewType(i: Int) = if (rows[i].head != null) 0 else 1
+        override fun getItemCount() = items.size
+        override fun getItemViewType(i: Int) = if (items[i].head != null) 0 else if (items[i].own != null) 1 else 2
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(
             if (type == 0) host.label("", 14, p.dim, Font.bold(host)).apply {
                 setPadding(dp(10), dp(18), dp(10), dp(8))
                 layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
-            } else host.row {
-                background = host.ripple(p.card, dp(18).toFloat(), p.dark)
-                setPadding(dp(12), dp(12), dp(16), dp(12))
-                addView(ImageView(host).apply { scaleType = ImageView.ScaleType.FIT_CENTER }, lp(dp(96), dp(64), r = dp(14)))
-                addView(host.column {
-                    addView(host.label("", 15, p.text, Font.medium(host), 2))
-                    addView(host.label("", 13, p.dim), lp(WRAP, WRAP, t = dp(4)))
-                }, lp(0, WRAP, 1f))
-                layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) }
+            } else host.column {
+                background = host.ripple(p.card, dp(20).toFloat(), p.dark)
+                setPadding(dp(8), dp(8), dp(8), dp(12))
+                addView(ImageView(host).apply {
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    background = if (type == 1) Palette.backdrop(host).apply { cornerRadius = dp(14).toFloat() } else round(p.ground, dp(14).toFloat())
+                    clipToOutline = true
+                    setPadding(dp(6), dp(6), dp(6), dp(6))
+                }, lp(MATCH, if (type == 1) WRAP else dp(108)))
+                addView(host.label("", 14, p.text, Font.medium(host), 2), lp(MATCH, WRAP, l = dp(6), t = dp(10), r = dp(6)))
+                addView(host.label("", 13, p.dim), lp(WRAP, WRAP, l = dp(6), t = dp(3)))
+                layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(dp(4), 0, dp(4), dp(8)) }
             })
 
         override fun onBindViewHolder(h: Holder, i: Int) {
-            val r = rows[i]
+            val r = items[i]
             if (r.head != null) {
                 (h.itemView as android.widget.TextView).text = r.head
                 return
             }
             val g = h.itemView as ViewGroup
             val img = g.getChildAt(0) as ImageView
-            val texts = g.getChildAt(1) as ViewGroup
-            (texts.getChildAt(0) as android.widget.TextView).text = r.title
-            (texts.getChildAt(1) as android.widget.TextView).text = r.sub
+            (g.getChildAt(1) as android.widget.TextView).text = r.title
+            (g.getChildAt(2) as android.widget.TextView).text = r.sub
+            g.contentDescription = "Thêm ${r.title}, ${r.sub}"
             g.setOnClickListener { r.pick() }
             img.tag = r
-            img.imageTintList = null
             img.setImageDrawable(null)
-            if (r.info == null) {
-                img.setImageResource(r.icon)
-                img.imageTintList = tint(p.accent)
-            } else Exec.icons.execute {
-                val d = safe("ảnh xem trước") { r.info.loadPreviewImage(host, 0) } ?: safe("biểu tượng") { r.info.loadIcon(host, 0) } ?: return@execute
+            if (r.own != null) return img.setImageBitmap(host.tilePicture(r.own, wide - dp(28)))
+            val info = r.info ?: return
+            Exec.icons.execute {
+                val d = safe("ảnh xem trước") { info.loadPreviewImage(host, 0) } ?: safe("biểu tượng") { info.loadIcon(host, 0) } ?: return@execute
                 // Thu nhỏ ngay ở luồng nền: ảnh xem trước của vài ứng dụng rất lớn
                 val bmp = safe("thu nhỏ") {
                     val w = d.intrinsicWidth.coerceAtLeast(1)
                     val hh = d.intrinsicHeight.coerceAtLeast(1)
-                    val k = minOf(dp(96) / w.toFloat(), dp(64) / hh.toFloat(), 1f)
+                    val k = minOf(wide / 2f / w, dp(96) / hh.toFloat(), 1f)
                     val b = android.graphics.Bitmap.createBitmap((w * k).toInt().coerceAtLeast(1), (hh * k).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
                     d.setBounds(0, 0, b.width, b.height)
                     d.draw(Canvas(b))

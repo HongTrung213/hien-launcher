@@ -52,6 +52,14 @@ class Palette(ctx: Context) {
             Accent("Than", 0xFF3C4856.toInt(), 0xFFC4CFDB.toInt()),
         )
 
+        /** Nền chuyển màu lấy từ hình nền đang dùng, để ảnh xem trước giống thật mà không cần xin quyền đọc ảnh. */
+        fun backdrop(ctx: Context): GradientDrawable {
+            val c = if (Build.VERSION.SDK_INT >= 27) safe("màu hình nền") { WallpaperManager.getInstance(ctx).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) } else null
+            val a = (if (Build.VERSION.SDK_INT >= 27) c?.primaryColor?.toArgb() else null) ?: 0xFF3B6A8F.toInt()
+            val b = (if (Build.VERSION.SDK_INT >= 27) c?.secondaryColor?.toArgb() else null) ?: ColorUtils.blendARGB(a, 0xFFD9A877.toInt(), .6f)
+            return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ColorUtils.blendARGB(a, Color.BLACK, .12f), b))
+        }
+
         /** Hình nền sáng thì chữ trên màn hình chính phải tối. */
         fun wallpaperIsLight(ctx: Context): Boolean {
             if (Build.VERSION.SDK_INT < 27) return false

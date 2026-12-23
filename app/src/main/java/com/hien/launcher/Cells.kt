@@ -135,7 +135,7 @@ class FolderDrawable(folder: Item, private val host: View, private val back: Int
         c.save()
         c.translate(bounds.left.toFloat(), bounds.top.toFloat())
         paint.color = back
-        c.drawPath(IconCache.shapePath(if (Prefs.iconShape == "tron") "tron" else "bo", s), paint)
+        c.drawPath(IconCache.shapePath(Prefs.iconShape, s), paint)
         paint.color = -1
         val m = s * .17f
         val g = s * .05f

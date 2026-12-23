@@ -55,15 +55,14 @@ object IconCache {
     fun load(key: String, done: (Bitmap) -> Unit) = request(key, done) { original(key, true) }
 
     /** Biểu tượng của ứng dụng khi chưa bị người dùng thay: theo gói, theo kiểu đơn sắc hoặc nguyên gốc. */
-    fun original(key: String, badge: Boolean = false): Bitmap? {
+    fun original(key: String, badge: Boolean = false, shape: String = Prefs.iconShape, style: String = Prefs.iconStyle): Bitmap? {
         val app = Apps.get(key) ?: return null
-        val shape = Prefs.iconShape
         val pack = IconPack.open(ctx, Prefs.iconPack)
         val themed = pack?.iconFor("${app.component.packageName}/${app.component.className}")
         val bmp = if (themed != null) render(themed, size, if (themed is AdaptiveIconDrawable) shape else "he_thong") else {
             val d = safe("biểu tượng") { app.activity?.getIcon(ctx.resources.displayMetrics.densityDpi) } ?: return null
             when {
-                Prefs.iconStyle == "don_sac" -> mono(d)
+                style == "don_sac" -> mono(d, shape)
                 else -> pack?.frame(render(d, size, "he_thong")) ?: render(d, size, shape)
             }
         }
@@ -72,9 +71,8 @@ object IconCache {
     }
 
     /** Hai màu theo màu nhấn. Ứng dụng có sẵn lớp đơn sắc (Android 13) thì dùng lớp đó, còn lại chuyển từ độ sáng của hình. */
-    private fun mono(d: Drawable): Bitmap {
+    private fun mono(d: Drawable, shape: String): Bitmap {
         val p = Palette(ctx)
-        val shape = Prefs.iconShape.let { if (it == "he_thong") "bo" else it }
         val back = androidx.core.graphics.ColorUtils.blendARGB(p.card, p.accent, if (p.dark) .22f else .16f)
         val glyph = if (android.os.Build.VERSION.SDK_INT >= 33) (d as? AdaptiveIconDrawable)?.monochrome else null
         val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -111,14 +109,21 @@ object IconCache {
         val out = Bitmap.createBitmap(art.width, art.height, Bitmap.Config.ARGB_8888)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         p.shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        Canvas(out).drawPath(shapePath(shape, art.width.toFloat()), p)
+        val c = Canvas(out)
+        val path = shapePath(shape, art.width.toFloat())
+        c.drawPath(path, p)
+        // Viền rất mảnh để biểu tượng nền trắng không tan vào hình nền sáng
+        val s = art.width.toFloat()
+        c.clipPath(path)
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = s * .016f; color = 0x1F000000 })
         return out
     }
 
     fun shapePath(shape: String, s: Float): Path = Path().apply {
         when (shape) {
             "tron" -> addOval(0f, 0f, s, s, Path.Direction.CW)
-            "vuong" -> addRoundRect(RectF(0f, 0f, s, s), s * .16f, s * .16f, Path.Direction.CW)
+            "vuong" -> addRoundRect(RectF(0f, 0f, s, s), s * .12f, s * .12f, Path.Direction.CW)
+            "bo", "he_thong" -> addRoundRect(RectF(0f, 0f, s, s), s * .235f, s * .235f, Path.Direction.CW)
             else -> { // siêu elip: góc bo mềm
                 val r = s / 2
                 for (i in 0..120) {
@@ -140,14 +145,85 @@ object IconCache {
         val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val ac = Canvas(art)
         if (d is AdaptiveIconDrawable) {
+            ac.drawColor(Color.WHITE)
             val e = size / 4
             for (l in listOf(d.background, d.foreground)) l?.run { setBounds(-e, -e, size + e, size + e); draw(ac) }
         } else {
-            ac.drawColor(Color.WHITE)
-            val m = (size * .13f).toInt()
-            d.setBounds(m, m, size - m, size - m)
-            d.draw(ac)
+            fit(d, size, ac)
         }
         return clip(art, shape)
+    }
+
+    /**
+     * Biểu tượng kiểu cũ có đủ hình dáng, nên phải đưa về cùng một khung:
+     * hình gần kín ô (vuông, tròn) thì phóng cho đầy và lấp góc bằng màu ở mép;
+     * hình rời thì đặt giữa nền nhạt pha từ màu chủ đạo.
+     */
+    private fun fit(d: Drawable, size: Int, c: Canvas) {
+        val src = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, size, size)
+        d.draw(Canvas(src))
+        val px = IntArray(size * size)
+        src.getPixels(px, 0, size, 0, 0, size, size)
+        val f = Fit.measure(px, size)
+        c.drawColor(f.back)
+        if (f.right <= f.left) return
+        val w = (f.right - f.left).toFloat()
+        val h = (f.bottom - f.top).toFloat()
+        val k = (if (f.full) size.toFloat() + 2 else size * .64f) / maxOf(w, h)
+        val dst = RectF((size - w * k) / 2, (size - h * k) / 2, (size + w * k) / 2, (size + h * k) / 2)
+        c.drawBitmap(src, android.graphics.Rect(f.left, f.top, f.right, f.bottom), dst, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+    }
+}
+
+/** Phần nhìn thấy của một biểu tượng và màu nền hợp với nó. */
+class Fit(val left: Int, val top: Int, val right: Int, val bottom: Int, val full: Boolean, val back: Int) {
+    companion object {
+        fun measure(px: IntArray, size: Int): Fit {
+            var l = size; var t = size; var r = 0; var b = 0
+            var n = 0; var red = 0L; var green = 0L; var blue = 0L
+            for (y in 0 until size) for (x in 0 until size) {
+                val v = px[y * size + x]
+                if (v ushr 24 < 128) continue // bóng đổ mờ không tính
+                if (x < l) l = x
+                if (x >= r) r = x + 1
+                if (y < t) t = y
+                if (y >= b) b = y + 1
+                n++
+                red += v shr 16 and 255; green += v shr 8 and 255; blue += v and 255
+            }
+            if (n == 0) return Fit(0, 0, 0, 0, false, -1)
+            val w = r - l
+            val h = b - t
+            val square = minOf(w, h) > maxOf(w, h) * .88f
+            val solid = n > w * h * .74f
+            // Lấy màu dọc mép hình: đều màu thì lấp góc bằng màu đó
+            val rim = ArrayList<Int>()
+            if (square && solid) for (i in 0 until 48) {
+                val a = i / 48.0 * 2 * Math.PI
+                for (step in 0 until w) {
+                    val x = (l + w / 2.0 + (w / 2.0 - step) * cos(a)).toInt()
+                    val y = (t + h / 2.0 + (h / 2.0 - step) * sin(a)).toInt()
+                    if (x !in 0 until size || y !in 0 until size || px[y * size + x] ushr 24 < 250) continue
+                    val e = minOf(step + maxOf(1, w / 40), w / 2)
+                    val xx = (l + w / 2.0 + (w / 2.0 - e) * cos(a)).toInt().coerceIn(0, size - 1)
+                    val yy = (t + h / 2.0 + (h / 2.0 - e) * sin(a)).toInt().coerceIn(0, size - 1)
+                    rim += px[yy * size + xx]
+                    break
+                }
+            }
+            if (rim.size >= 40) {
+                fun ch(s: Int) = rim.map { it shr s and 255 }.sorted()
+                val c = listOf(ch(16), ch(8), ch(0))
+                val spread = c.maxOf { it[it.size * 9 / 10] - it[it.size / 10] }
+                val edge = Color.rgb(c[0][rim.size / 2], c[1][rim.size / 2], c[2][rim.size / 2])
+                // Hình vuông kín thì luôn cho đầy ô; hình tròn chỉ khi mép đều màu
+                if (spread < 60 || n > w * h * .9f) return Fit(l, t, r, b, true, edge)
+            }
+            val mean = Color.rgb((red / n).toInt(), (green / n).toInt(), (blue / n).toInt())
+            val light = androidx.core.graphics.ColorUtils.calculateLuminance(mean)
+            val back = if (light > .72) 0xFF46535F.toInt() else androidx.core.graphics.ColorUtils.blendARGB(-1, mean, .13f)
+            return Fit(l, t, r, b, false, back)
+        }
     }
 }

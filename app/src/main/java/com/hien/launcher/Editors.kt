@@ -187,7 +187,7 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
         line(R.drawable.ic_apps, "Lấy từ ứng dụng khác") {
             host.showOverlay(IconGrid(host, p, "Biểu tượng của ứng dụng khác", { Apps.all.map { a -> IconGrid.Choice(a.label) { IconCache.original(a.key) } } }, ::use))
         }
-        line(R.drawable.ic_restore, "Về mặc định") {
+        line(R.drawable.ic_undo, "Về mặc định") {
             reset = true
             picked = null
             app?.let { name.setText(it.activity?.label ?: it.label) }

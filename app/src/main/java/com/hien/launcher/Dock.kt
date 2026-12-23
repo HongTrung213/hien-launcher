@@ -13,7 +13,7 @@ import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 
 /**
- * Dock hai nấc: bình thường thấy một hàng ứng dụng, vuốt lên thấy hàng thứ hai và các nút nhanh.
+ * Dock: mặc định chỉ là một hàng ứng dụng. Bật hai nấc thì vuốt lên thấy hàng thứ hai và các nút nhanh.
  * Cả khối luôn được dựng sẵn, chỉ trượt lên xuống nên không phải dàn lại khi kéo.
  */
 class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearLayout(ctx) {
@@ -35,7 +35,8 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
     var progress = 0f
         private set
     private var anim: ValueAnimator? = null
-    val cell = dp(84)
+    val cell = dp(if (Prefs.dockLabels) 84 else 72)
+    private val lip = dp(if (expandable) 18 else 8)
     val expanded get() = progress > .5f
 
     init {
@@ -49,7 +50,8 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
             FrameLayout.LayoutParams(dp(28), dp(4), Gravity.CENTER))
         handle.contentDescription = if (expandable) "Mở rộng dock" else "Mở ngăn ứng dụng"
         handle.setOnClickListener { if (expandable) settle(!expanded) else { if (drawer.onSwipeUpStart()) drawer.onSwipeUpEnd(-9999f) } }
-        addView(handle, lp(MATCH, dp(18)))
+        handle.visibility = if (expandable) VISIBLE else INVISIBLE
+        addView(handle, lp(MATCH, lip))
         grid.fixedCell = cell
         grid.setPadding(dp(10), 0, dp(10), 0)
         addView(grid, lp(MATCH, WRAP))
@@ -59,7 +61,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
     }
 
     /** Phần dock luôn thấy ở cuối màn hình, tính cả thanh điều hướng. */
-    val collapsedHeight get() = dp(18) + cell + dp(4) + bottomInset
+    val collapsedHeight get() = lip + cell + dp(4) + bottomInset
     private val travel get() = (height - collapsedHeight).coerceAtLeast(1)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {

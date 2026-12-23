@@ -42,7 +42,19 @@ object Notebook {
         .put("tasks", JSONArray(tasks.map { JSONObject().put("t", it.text).put("d", it.done) }))
         .put("notes", JSONArray(notes)).toString()
 
-    fun save() = Prefs.set("notebook", encode())
+    /** Bảng tin và tiện ích cùng hiện một danh sách, nên sửa ở đâu thì nơi kia cũng phải vẽ lại. */
+    var changed: () -> Unit = {}
+
+    fun save() {
+        Prefs.set("notebook", encode())
+        changed()
+    }
+}
+
+fun android.app.Activity.editTask(t: Notebook.Task?) = ask(if (t == null) "Thêm việc" else "Sửa việc", t?.text.orEmpty(), "Việc cần làm", false,
+    if (t == null) null else { -> Notebook.tasks.remove(t); Notebook.save() }) { s ->
+    if (t == null) Notebook.tasks.add(0, Notebook.Task(s, false)) else t.text = s
+    Notebook.save()
 }
 
 /** Bảng tin bên trái màn hình chính: lời chào, ứng dụng hay dùng, lịch, việc cần làm, ghi chú. */
@@ -72,7 +84,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         box.addView(card("Lịch", R.drawable.ic_calendar, "Thêm sự kiện" to {
             host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
         }, events))
-        box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { editTask(null) }, tasks))
+        box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { host.editTask(null) }, tasks))
         box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { editNote(-1) }, notes))
         addView(box)
     }
@@ -190,7 +202,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         return if (e.allDay) "$day, cả ngày" else "$day, ${Time.clock(host, c)}"
     }
 
-    private fun fillTasks() {
+    fun fillTasks() {
         tasks.removeAllViews()
         if (Notebook.tasks.isEmpty()) tasks.addView(hint("Chưa có việc nào. Chạm dấu cộng để thêm."))
         for (t in Notebook.tasks.sortedBy { it.done }) tasks.addView(host.row {
@@ -198,27 +210,18 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
                 if (t.done) "Đánh dấu chưa xong: ${t.text}" else "Đánh dấu đã xong: ${t.text}", p.dark) {
                 t.done = !t.done
                 Notebook.save()
-                fillTasks()
             }, lp(dp(48), dp(48), l = -dp(12)))
             addView(host.label(t.text, 15, if (t.done) p.dim else p.text, lines = 3).apply {
                 if (t.done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
                 minHeight = dp(48)
                 gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { editTask(t) }
+                setOnClickListener { host.editTask(t) }
             }, lp(0, WRAP, 1f))
         })
         if (Notebook.tasks.any { it.done }) tasks.addView(host.pill("Xóa việc đã xong", p) {
             Notebook.tasks.removeAll { it.done }
             Notebook.save()
-            fillTasks()
         }, lp(WRAP, dp(44), t = dp(4)))
-    }
-
-    private fun editTask(t: Notebook.Task?) = host.ask(if (t == null) "Thêm việc" else "Sửa việc", t?.text.orEmpty(), "Việc cần làm", false,
-        if (t == null) null else { -> Notebook.tasks.remove(t); Notebook.save(); fillTasks() }) { s ->
-        if (t == null) Notebook.tasks.add(0, Notebook.Task(s, false)) else t.text = s
-        Notebook.save()
-        fillTasks()
     }
 
     private fun fillNotes() {

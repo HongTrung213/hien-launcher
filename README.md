@@ -2,11 +2,11 @@
 
 Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với người từng dùng Microsoft Launcher. Không quảng cáo, không thu thập dữ liệu.
 
-![Màn hình chính, quản lý trang, đổi biểu tượng, bảng tin và ngăn ứng dụng](docs/man-hinh.png)
+![Màn hình chính, trang cài đặt, chọn kiểu biểu tượng và tiện ích lịch tháng](docs/man-hinh.png)
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.1.0, khoảng 500 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.2.0, khoảng 520 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -16,12 +16,15 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 
 - **Màn hình chính**: đồng hồ, ngày dương và âm lịch, thời tiết, tìm kiếm, tiện ích, thư mục.
 - **Nhiều trang**: nhấn giữ chỗ trống để thêm trang (tối đa 20), sắp xếp, xóa hay chọn trang chính. Có bốn hiệu ứng chuyển trang.
+- **Biểu tượng đồng bộ**: mọi ứng dụng về cùng khung vuông bo góc, kể cả biểu tượng kiểu cũ. Có thêm bốn hình dạng khác.
 - **Biểu tượng riêng**: nhấn giữ một ứng dụng, chọn đổi biểu tượng và tên. Lấy biểu tượng từ ảnh trong máy, gói biểu tượng hay ứng dụng khác. Có thể dùng một gói biểu tượng hoặc kiểu đơn sắc cho cả máy.
 - **Báo thông báo**: chấm đỏ hoặc số trên biểu tượng.
 - **Cử chỉ**: tự chọn việc làm khi chạm đúp hay vuốt xuống, như khóa màn hình hoặc mở một ứng dụng.
-- **Dock hai nấc**: vuốt lên để thấy hàng ứng dụng thứ hai và các nút đèn pin, mạng, Bluetooth, âm lượng.
+- **Dock**: một hàng ứng dụng gọn. Muốn có nền, hoặc hai nấc kèm nút nhanh, thì chọn trong Cài đặt Hiên.
+- **Tiện ích của Hiên**: nút truy cập nhanh (đèn pin, mạng, Bluetooth, âm lượng, độ sáng), lịch tháng có âm lịch, việc cần làm.
 - **Ngăn ứng dụng**: xếp theo chữ cái, tìm không cần gõ dấu ("may anh" ra "Máy ảnh"), ẩn ứng dụng.
 - **Bảng tin**: ứng dụng hay dùng, lịch, việc cần làm, ghi chú.
+- **Cài đặt trực quan**: có hình xem trước màn hình chính đổi ngay theo từng lựa chọn, lưới truy cập nhanh và dải thêm tiện ích.
 - **Tùy chỉnh**: sáng/tối, sáu màu nhấn, hình dạng và cỡ biểu tượng, cỡ chữ, số cột và hàng, độ đậm của dock, ẩn thanh trạng thái, khóa bố cục, sao lưu ra tệp.
 
 ## Để ổn định

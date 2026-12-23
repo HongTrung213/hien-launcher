@@ -19,6 +19,42 @@ class Lift(val view: View, val item: Item, val source: Source)
 /** Lớp gốc: nhận mọi cú chạm trước tiên nên một lần kéo đi xuyên được từ ngăn ứng dụng ra màn hình. */
 @SuppressLint("ViewConstructor")
 class DragLayer(private val host: LauncherActivity) : FrameLayout(host) {
+    /**
+     * Android đôi khi bỏ sót một yêu cầu dàn trang (đo được khi quay lại từ Cài đặt lúc ngăn ứng dụng vừa đóng):
+     * view con còn cờ chờ nhưng view cha thì không, nên mọi thay đổi về sau đều không hiện ra.
+     * Trước mỗi khung hình, nối lại chỗ đứt nếu có.
+     */
+    private val healer = android.view.ViewTreeObserver.OnPreDrawListener { heal(); true }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(healer)
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(healer)
+        super.onDetachedFromWindow()
+    }
+
+    private fun heal() {
+        var v: android.view.View = this
+        while (true) {
+            val up = v.parent as? android.view.View ?: break
+            if (v.isLayoutRequested && !up.isLayoutRequested) return up.requestLayout()
+            v = up
+        }
+        if (!isLayoutRequested) mend(this, 4)
+    }
+
+    private fun mend(g: android.view.ViewGroup, depth: Int) {
+        for (i in 0 until g.childCount) {
+            val c = g.getChildAt(i)
+            if (c.visibility == GONE) continue
+            if (c.isLayoutRequested) return g.requestLayout()
+            if (depth > 1 && c is android.view.ViewGroup) mend(c, depth - 1)
+        }
+    }
+
     interface Target {
         fun onDragStart(l: Lift)
         fun onDragMove(x: Float, y: Float)

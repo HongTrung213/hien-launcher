@@ -7,7 +7,18 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
 
-enum class Type { APP, SHORTCUT, FOLDER, WIDGET, CLOCK, SEARCH }
+enum class Type { APP, SHORTCUT, FOLDER, WIDGET, CLOCK, SEARCH, QUICK, MONTH, TASKS }
+
+/** Tiện ích do Hiên tự vẽ: tên, biểu tượng, số hàng khi mới thêm. */
+enum class Builtin(val type: Type, val title: String, val icon: Int, val rows: Int) {
+    QUICK(Type.QUICK, "Truy cập nhanh", R.drawable.ic_quick, 1),
+    MONTH(Type.MONTH, "Lịch tháng, có âm lịch", R.drawable.ic_month, 3),
+    TASKS(Type.TASKS, "Việc cần làm", R.drawable.ic_tasks, 2),
+    CLOCK(Type.CLOCK, "Đồng hồ và thời tiết", R.drawable.ic_partly, 1),
+    SEARCH(Type.SEARCH, "Thanh tìm kiếm", R.drawable.ic_search, 1);
+
+    companion object { val TYPES = entries.map { it.type }.toSet() }
+}
 
 const val DOCK = -1
 
@@ -92,8 +103,8 @@ object Grid {
 
     /** Sau khi đổi kích thước lưới: giữ mục còn vừa chỗ, dời mục bị tràn hoặc chồng nhau. */
     fun reflow(items: MutableList<Item>, cols: Int, rows: Int, dockCols: Int, dockRows: Int = 2, oldCols: Int = 0) {
-        // Đồng hồ và thanh tìm kiếm đang rộng hết màn hình thì vẫn rộng hết màn hình ở lưới mới
-        if (oldCols > 0) for (i in items) if ((i.type == Type.CLOCK || i.type == Type.SEARCH) && i.w == oldCols) i.w = cols
+        // Tiện ích của Hiên đang rộng hết màn hình thì vẫn rộng hết màn hình ở lưới mới
+        if (oldCols > 0) for (i in items) if (i.type in Builtin.TYPES && i.w == oldCols) i.w = cols
         val kept = mutableListOf<Item>()
         val moved = mutableListOf<Item>()
         for (i in items.sortedWith(compareBy({ it.page }, { it.y }, { it.x }))) {

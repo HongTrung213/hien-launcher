@@ -224,4 +224,26 @@ class LogicTest {
         assertEquals("Tên mới", Custom.name("a/.Main#0"))
         assertFalse(java.io.File(ctx.filesDir.parentFile, "loi.png").exists())
     }
+
+    // Khung biểu tượng
+
+    private fun picture(n: Int = 96, at: (Double, Double) -> Int) = IntArray(n * n) { at((it % n + .5) / n * 2 - 1, (it / n + .5) / n * 2 - 1) }
+
+    @Test fun `biểu tượng kín ô thì lấp đầy, hình rời thì đặt trên nền nhạt`() {
+        val red = 0xFFD02020.toInt()
+        val circle = Fit.measure(picture { x, y -> if (x * x + y * y < .8) red else 0 }, 96)
+        assertTrue(circle.full)
+        assertEquals(red, circle.back)
+        val tile = Fit.measure(picture { x, y -> if (maxOf(kotlin.math.abs(x), kotlin.math.abs(y)) < .85) (if (y > 0) red else -1) else 0 }, 96)
+        assertTrue("vuông kín, hai màu", tile.full)
+        val cross = Fit.measure(picture { x, y -> if (minOf(kotlin.math.abs(x), kotlin.math.abs(y)) < .2) red else 0 }, 96)
+        assertFalse(cross.full)
+        assertTrue("nền nhạt", androidx.core.graphics.ColorUtils.calculateLuminance(cross.back) > .6)
+        val white = Fit.measure(picture { x, y -> if (minOf(kotlin.math.abs(x), kotlin.math.abs(y)) < .2) -1 else 0 }, 96)
+        assertTrue("hình trắng cần nền tối", androidx.core.graphics.ColorUtils.calculateLuminance(white.back) < .2)
+        assertEquals(0, Fit.measure(IntArray(96 * 96), 96).right)
+        // Bóng đổ mờ không làm hình nhỏ đi
+        val shadow = Fit.measure(picture { x, y -> if (x * x + y * y < .5) red else 0x20000000 }, 96)
+        assertTrue(shadow.left > 10 && shadow.full)
+    }
 }

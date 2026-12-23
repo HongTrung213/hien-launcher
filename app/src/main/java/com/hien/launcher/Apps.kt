@@ -191,7 +191,7 @@ object Apps {
         val contacts = category(Intent.CATEGORY_APP_CONTACTS)
         val calc = category(Intent.CATEGORY_APP_CALCULATOR)
         val dock = listOfNotNull(phone, sms, web, cam, photos, contacts, calc).distinctBy { it.key }
-        dock.take(dockCols * 2).forEachIndexed { i, a ->
+        dock.take(dockCols * Prefs.dockRows).forEachIndexed { i, a ->
             used += a.key
             items += item(a).apply { page = DOCK; x = i % dockCols; y = i / dockCols }
         }

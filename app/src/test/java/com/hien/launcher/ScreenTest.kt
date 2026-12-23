@@ -171,6 +171,7 @@ class ScreenTest {
     private fun item(title: String) = a.store.items.find { it.title == title }
 
     @Test fun `màn hình chính, dock, ngăn ứng dụng, bảng tin`() {
+        Prefs.set("dockExpand", true)
         start()
         shot("1-man-hinh-chinh")
         assertNotNull(item("Zalo"))
@@ -254,6 +255,7 @@ class ScreenTest {
     }
 
     @Test fun `vuốt rất nhanh, chỉ có một điểm chạm giữa chừng`() {
+        Prefs.set("dockExpand", true)
         start()
         val w = a.root.width.toFloat()
         val h = a.root.height.toFloat()
@@ -368,6 +370,115 @@ class ScreenTest {
             assertEquals(names, a.store.items.map { it.key + it.type }.sorted())
         }
         shot("20-luoi-7x9")
+    }
+
+    @Test fun `dock đơn giản, ứng dụng ở hàng hai của bản cũ không bị mất`() {
+        Prefs.set("dockExpand", true)
+        start()
+        for ((i, n) in listOf("Zalo", "Facebook", "Messenger", "YouTube", "Bản đồ", "Shopee", "MoMo").withIndex()) item(n)!!.let { it.page = DOCK; it.x = i % 5; it.y = i / 5 }
+        a.commit()
+        val names = a.store.items.map { it.key + it.type }.sorted()
+        assertTrue("có hàng hai", a.store.items.any { it.page == DOCK && it.y == 1 })
+        Prefs.set("dockExpand", false)
+        c.recreate()
+        settle()
+        shot("21-dock-don-gian")
+        assertEquals(names, a.store.items.map { it.key + it.type }.sorted())
+        assertTrue(a.store.items.none { it.page == DOCK && it.y > 0 })
+        val w = a.root.width.toFloat()
+        val h = a.root.height.toFloat()
+        swipe(w / 2, h - 60, w / 2, h - 700)
+        assertTrue("vuốt lên từ dock mở ngăn ứng dụng", find<Drawer>().isOpen)
+    }
+
+    @Test fun `tiện ích của Hiên, thêm từ cài đặt`() {
+        Notebook.load()
+        Notebook.tasks.clear()
+        repeat(9) { Notebook.tasks += Notebook.Task("Việc số ${it + 1}", it == 1) }
+        start()
+        for (q in listOf("QUICK", "MONTH", "TASKS")) {
+            c.pause().stop()
+            LauncherActivity.request = q
+            c.start().resume()
+            settle()
+        }
+        assertEquals(setOf(Type.QUICK, Type.MONTH, Type.TASKS), a.store.items.map { it.type }.filter { it in setOf(Type.QUICK, Type.MONTH, Type.TASKS) }.toSet())
+        assertNotNull(find<QuickTile>())
+        shot("22-tien-ich")
+        find<Workspace>().setPage(1, false)
+        settle()
+        shot("22-tien-ich-trang-1")
+        find<Workspace>().setPage(find<Workspace>().childCount - 1, false)
+        settle()
+        val done = Notebook.tasks.count { it.done }
+        tap(all().first { it.isShown && on(it) && it.contentDescription == "Đánh dấu đã xong: Việc số 1" })
+        assertEquals(done + 1, Notebook.tasks.count { it.done })
+        tap(all().last { it.isShown && it.contentDescription == "Tháng sau" && it.height > 0 })
+        a.showOverlay(WidgetPicker(a, Palette(a)))
+        settle()
+        shot("23-chon-tien-ich")
+        val again = LayoutStore(app).also { it.load() }
+        assertEquals(a.store.encode(), again.encode())
+    }
+
+    @Test fun `cài đặt, mở từng trang và đổi tùy chọn`() {
+        start()
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v = s.get().window.decorView
+        fun text(t: String) = all(v).filterIsInstance<TextView>().first { it.text.toString() == t }
+        fun press(t: String) { var x: View = text(t); while (!x.isClickable) x = x.parent as View; x.performClick(); settle() }
+        shot("30-cai-dat", v, false)
+        for ((name, file) in listOf("Biểu tượng" to "31-bieu-tuong", "Màn hình chính" to "32-man-hinh", "Dock" to "33-dock", "Ngăn ứng dụng" to "34-ngan", "Cử chỉ và thông báo" to "35-cu-chi", "Sao lưu và thông tin" to "36-sao-luu")) {
+            press(name)
+            shot(file, v, false)
+            when (name) {
+                "Biểu tượng" -> { press("Tròn"); assertEquals("tron", Prefs.iconShape); press("Vuông bo"); assertEquals("bo", Prefs.iconShape) }
+                "Màn hình chính" -> { press("Mờ dần"); assertEquals("fade", Prefs.effect) }
+                "Dock" -> { press("Hai nấc"); assertTrue(Prefs.dockExpand); shot("33-dock-hai-nac", v, false); press("Có nền"); assertEquals(1, Prefs.dockRows); assertEquals(80, Prefs.dockAlpha); press("Đơn giản"); assertEquals(0, Prefs.dockAlpha) }
+            }
+            s.get().onBackPressedDispatcher.onBackPressed()
+            settle()
+        }
+        val bars = all(v).filterIsInstance<android.widget.SeekBar>()
+        assertEquals("trang đầu không có thanh trượt", 0, bars.count())
+        press("Khóa bố cục")
+        assertTrue(Prefs.locked)
+        press("Khóa bố cục")
+        press("Lịch tháng, có âm lịch")
+        assertEquals("MONTH", LauncherActivity.request)
+        LauncherActivity.request = null
+    }
+
+    /** Một view còn cờ chờ dàn trang sau khi mọi thứ đã yên thì mọi thay đổi bên trong nó về sau đều không hiện ra. */
+    private fun stuck() = all().filter { it.isLayoutRequested && generateSequence(it) { v -> v.parent as? View }.none { v -> v.visibility == View.GONE } }
+        .map { v -> generateSequence(v) { it.parent as? View }.take(4).joinToString("<") { it.javaClass.simpleName } }.toList()
+
+    @Test fun `không view nào kẹt chờ dàn trang`() {
+        start()
+        val seen = LinkedHashMap<String, List<String>>()
+        fun look(k: String) { settle(); seen[k] = stuck() }
+        look("mở")
+        a.addPage(); look("thêm trang")
+        find<Workspace>().setPage(0, true); look("bảng tin")
+        c.pause().stop(); LauncherActivity.request = "MONTH"; c.start().resume(); look("tiện ích")
+        val w = a.root.width / 2f
+        val h = a.root.height.toFloat()
+        find<Workspace>().setPage(1, false)
+        swipe(w, h * .45f, w, h * .1f); look("mở ngăn")
+        a.onBackPressedDispatcher.onBackPressed(); look("đóng ngăn")
+        a.managePages(); look("quản lý trang")
+        a.onBackPressedDispatcher.onBackPressed(); look("đóng quản lý")
+        // Dựng lại đúng tình trạng gặp trên máy: cờ chờ kẹt ở giữa cây, các view cha phía trên thì không
+        for (v in listOf<View>(a.root, find<Workspace>(), find<Dock>().grid)) {
+            v.forceLayout()
+            (v.parent as? View)?.takeIf { v === a.root }?.forceLayout()
+            a.addPage()
+            look("nối lại ${v.javaClass.simpleName}")
+            assertTrue(find<Workspace>().getChildAt(find<Workspace>().childCount - 1).width > 0)
+        }
+        println(seen.entries.joinToString("\n") { "KẸT ${it.key}: ${it.value.size} ${it.value.take(12)}" })
+        assertTrue("$seen", seen.values.all { it.isEmpty() })
     }
 
     @Test fun `kéo từ ngăn ứng dụng ra màn hình`() {
