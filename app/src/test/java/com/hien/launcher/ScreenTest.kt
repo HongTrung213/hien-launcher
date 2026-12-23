@@ -129,7 +129,7 @@ class ScreenTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(all(v.getChildAt(i)))
     }
 
-    private inline fun <reified T : View> find(noinline test: (T) -> Boolean = { true }) = all().filterIsInstance<T>().first { it.isShown && test(it) }
+    private inline fun <reified T : View> find(noinline test: (T) -> Boolean = { true }) = all().filterIsInstance<T>().last { it.isShown && test(it) }
     private fun bubble(s: String) = find<BubbleView> { it.text.toString() == s && on(it) }
     private fun on(v: View) = pos(v).let { it[0] >= 0 && it[0] < a.root.width && it[1] >= 0 && it[1] < a.root.height }
     private fun pos(v: View) = IntArray(2).also(v::getLocationInWindow)
@@ -271,6 +271,103 @@ class ScreenTest {
             swipe(w / 2, h - 300, w / 2, h - 20, steps)
             assertFalse("đóng dock, $steps", find<Dock>().expanded)
         }
+    }
+
+    @Test fun `thêm trang, sắp xếp, chọn trang chính, xóa trang`() {
+        start()
+        val ws = find<Workspace>()
+        a.addPage()
+        a.addPage()
+        settle()
+        assertEquals(3, a.store.pages)
+        assertEquals(3, ws.page)
+        shot("14-trang-moi")
+        a.managePages()
+        settle()
+        shot("15-quan-ly-trang")
+        tap(all().first { it.isShown && it.contentDescription == "Đặt trang 2 làm trang chính" })
+        tap(all().first { it.isShown && it.contentDescription == "Xóa trang 3" })
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertEquals(2, a.store.pages)
+        assertEquals(1, a.store.home)
+        c.recreate()
+        settle()
+        assertEquals("trang trống còn sau khi mở lại", 2, a.store.pages)
+        assertEquals("mở ra ở trang chính", 2, find<Workspace>().page)
+    }
+
+    @Test fun `bố cục đang khóa thì hỏi mở khóa rồi thêm trang`() {
+        Prefs.set("locked", true)
+        start()
+        a.addPage()
+        settle()
+        assertEquals("chưa mở khóa thì chưa thêm", 1, a.store.pages)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView.let { d ->
+            val found = ArrayList<View>()
+            d.findViewsWithText(found, "Mở khóa", View.FIND_VIEWS_WITH_TEXT)
+            found.last { (it as? TextView)?.text?.toString() == "Mở khóa" }.performClick()
+        }
+        settle()
+        assertEquals(2, a.store.pages)
+        assertFalse(Prefs.locked)
+    }
+
+    @Test fun `đổi biểu tượng và tên, chấm báo`() {
+        Prefs.set("badges", "number")
+        start()
+        val zalo = item("Zalo")!!
+        a.showOverlay(IconEditor(a, Palette(a), zalo))
+        settle()
+        val red = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFCC2244.toInt()) }
+        find<IconEditor>().use(Custom.square(red, "tron"))
+        find<android.widget.EditText> { it.text.toString() == "Zalo" }.setText("Nhắn tin")
+        settle()
+        shot("16-doi-bieu-tuong")
+        tap(find<TextView> { it.text.toString() == "Lưu" })
+        settle()
+        Badges.set(mapOf("com.zing.zalo#0" to 3, "com.facebook.orca#0" to 120))
+        settle()
+        shot("17-icon-rieng-cham-bao")
+        assertEquals("Nhắn tin", zalo.title)
+        assertEquals("Nhắn tin, 3 thông báo", bubble("Nhắn tin").contentDescription)
+        val px = IconCache.peek(zalo.key)!!
+        assertEquals(0xFFCC2244.toInt(), px.getPixel(px.width / 2, px.height / 2))
+        assertEquals("ngoài hình tròn phải trong suốt", 0, px.getPixel(2, 2))
+        Badges.set(emptyMap())
+        a.showOverlay(IconEditor(a, Palette(a), zalo))
+        settle()
+        tap(find<TextView> { it.text.toString() == "Về mặc định" })
+        tap(find<TextView> { it.text.toString() == "Lưu" })
+        settle()
+        assertEquals("Zalo", zalo.title)
+        assertFalse(Custom.touched(zalo.key))
+    }
+
+    @Test fun `đơn sắc, dock trong suốt, mọi hiệu ứng, cỡ lưới lớn nhất và nhỏ nhất`() {
+        Prefs.set("iconStyle", "don_sac")
+        Prefs.set("dockAlpha", 0)
+        start()
+        shot("18-don-sac")
+        for (e in listOf("fade", "zoom", "cube")) {
+            Prefs.set("effect", e)
+            c.recreate()
+            settle()
+            val w = a.root.width.toFloat()
+            touch(0, w * .1f, 900f)
+            for (i in 1..5) touch(2, w * (.1f + i * .08f), 900f)
+            shot("19-hieu-ung-$e")
+            touch(1, w * .5f, 900f)
+            settle()
+        }
+        val names = a.store.items.map { it.key + it.type }.sorted()
+        for ((cl, r) in listOf(3 to 4, 7 to 9)) {
+            Prefs.set("cols", cl); Prefs.set("rows", r); Prefs.set("dockCols", cl)
+            c.recreate()
+            settle()
+            assertEquals(names, a.store.items.map { it.key + it.type }.sorted())
+        }
+        shot("20-luoi-7x9")
     }
 
     @Test fun `kéo từ ngăn ứng dụng ra màn hình`() {

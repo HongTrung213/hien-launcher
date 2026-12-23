@@ -30,6 +30,9 @@ open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLa
         setOnClickListener { close() }
     }
 
+    /** Có ô nhập chữ, cần tránh bàn phím. */
+    open val overKeyboard get() = false
+
     fun close() = host.closeOverlay(this)
     open fun onClosed() {}
 }
@@ -93,6 +96,7 @@ class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcu
 /** Thư mục đang mở: tên sửa được ngay, bên dưới là các ứng dụng. */
 @SuppressLint("ViewConstructor")
 class FolderView(host: LauncherActivity, private val p: Palette, val folder: Item) : Overlay(host, 0x66000000) {
+    override val overKeyboard get() = true
     private val name = EditText(host)
 
     init {

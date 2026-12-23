@@ -24,6 +24,8 @@ class Item(
     val widgetId: Int = 0,
     val shortcutId: String = "",
     val children: MutableList<Item> = mutableListOf(),
+    /** Mã riêng của thư mục, để gắn biểu tượng người dùng chọn. */
+    var uid: String = "",
 ) {
     /** Gói ứng dụng đứng sau mục này (rỗng với thư mục và tiện ích sẵn có). */
     val pkg get() = key.substringBefore('/')
@@ -33,6 +35,7 @@ class Item(
         put("type", type.name); put("key", key); put("title", title); put("page", page)
         put("x", x); put("y", y); put("w", w); put("h", h)
         put("widgetId", widgetId); put("shortcutId", shortcutId)
+        if (uid.isNotEmpty()) put("uid", uid)
         if (children.isNotEmpty()) put("children", JSONArray(children.map { it.toJson() }))
     }
 
@@ -43,7 +46,7 @@ class Item(
             return Item(type, o.optString("key"), o.optString("title"), o.optInt("page"),
                 o.optInt("x"), o.optInt("y"), o.optInt("w", 1).coerceAtLeast(1), o.optInt("h", 1).coerceAtLeast(1),
                 o.optInt("widgetId"), o.optString("shortcutId"),
-                (0 until (kids?.length() ?: 0)).mapNotNull { i -> kids!!.optJSONObject(i)?.let(::fromJson) }.toMutableList())
+                (0 until (kids?.length() ?: 0)).mapNotNull { i -> kids!!.optJSONObject(i)?.let(::fromJson) }.toMutableList(), o.optString("uid"))
         }
     }
 }
@@ -88,7 +91,9 @@ object Grid {
     }
 
     /** Sau khi đổi kích thước lưới: giữ mục còn vừa chỗ, dời mục bị tràn hoặc chồng nhau. */
-    fun reflow(items: MutableList<Item>, cols: Int, rows: Int, dockCols: Int, dockRows: Int = 2) {
+    fun reflow(items: MutableList<Item>, cols: Int, rows: Int, dockCols: Int, dockRows: Int = 2, oldCols: Int = 0) {
+        // Đồng hồ và thanh tìm kiếm đang rộng hết màn hình thì vẫn rộng hết màn hình ở lưới mới
+        if (oldCols > 0) for (i in items) if ((i.type == Type.CLOCK || i.type == Type.SEARCH) && i.w == oldCols) i.w = cols
         val kept = mutableListOf<Item>()
         val moved = mutableListOf<Item>()
         for (i in items.sortedWith(compareBy({ it.page }, { it.y }, { it.x }))) {
@@ -105,13 +110,14 @@ object Grid {
         }
         items.clear()
         items.addAll(kept)
-        compact(items)
     }
 
-    /** Bỏ các trang rỗng, đánh số lại. */
-    fun compact(items: List<Item>) {
-        val pages = items.map { it.page }.filter { it >= 0 }.distinct().sorted()
-        for (i in items) if (i.page >= 0) i.page = pages.indexOf(i.page)
+    /** Sắp lại trang theo [order]: phần tử thứ n là số cũ của trang nay đứng ở vị trí n. Trang không có trong [order] bị bỏ cùng mọi thứ trên đó. */
+    fun arrange(items: MutableList<Item>, order: List<Int>): List<Item> {
+        val gone = items.filter { it.page >= 0 && it.page !in order }
+        items.removeAll(gone)
+        for (i in items) if (i.page >= 0) i.page = order.indexOf(i.page)
+        return gone
     }
 
     /** Gỡ khỏi màn hình hoặc khỏi thư mục; thư mục còn 1 mục thì trả mục đó về chỗ cũ. */
@@ -138,12 +144,22 @@ class LayoutStore(ctx: Context) {
     private val backup = AtomicFile(File(ctx.filesDir, "bo-cuc.bak.json"))
     val items = mutableListOf<Item>()
 
+    /** Số trang, tính cả trang trống người dùng đã thêm. */
+    var pages = 1
+        get() = maxOf(field, (items.maxOfOrNull { it.page } ?: 0) + 1, 1)
+
+    /** Số cột lúc lưu lần cuối; 0 nếu tệp từ bản cũ. */
+    var cols = 0
+
+    /** Trang mở ra khi bấm nút Home. */
+    var home = 0
+        get() = field.coerceIn(0, pages - 1)
+
     /** @return false nếu chưa từng có bố cục (lần chạy đầu). */
     fun load(): Boolean {
         for (f in listOf(file, backup)) {
-            val list = safe("đọc bố cục") { parse(String(f.readFully())) } ?: continue
-            items.clear()
-            items.addAll(list)
+            val text = safe("mở bố cục") { String(f.readFully()) } ?: continue
+            if (safe("đọc bố cục") { decode(text) } == null) continue
             if (f === file) write(backup, encode())
             return true
         }
@@ -157,7 +173,17 @@ class LayoutStore(ctx: Context) {
 
     fun saveNow() = write(file, encode())
 
-    fun encode(): String = JSONObject().put("version", 1).put("items", JSONArray(items.map { it.toJson() })).toString()
+    fun decode(text: String) {
+        val list = parse(text)
+        val o = JSONObject(text)
+        items.clear()
+        items.addAll(list)
+        pages = o.optInt("pages", 1).coerceIn(1, MAX_PAGES)
+        home = o.optInt("home", 0)
+        cols = o.optInt("cols", 0)
+    }
+
+    fun encode(): String = JSONObject().put("version", 1).put("pages", pages).put("home", home).put("cols", cols).put("items", JSONArray(items.map { it.toJson() })).toString()
 
     private fun write(f: AtomicFile, text: String) {
         safe("ghi bố cục") {
@@ -173,6 +199,8 @@ class LayoutStore(ctx: Context) {
     }
 
     companion object {
+        const val MAX_PAGES = 20
+
         fun parse(text: String): List<Item> {
             val a = JSONObject(text).getJSONArray("items")
             return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let(Item::fromJson) }

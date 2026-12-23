@@ -137,6 +137,8 @@ class LogicTest {
         LayoutStore(ctx).apply { items += app("a"); items += Item(Type.WIDGET, page = 1, widgetId = 3); saveNow() }
         Prefs.set("cols", 6)
         Prefs.setHidden(setOf("x"))
+        IconCache.init(ctx)
+        Custom.init(ctx)
         val text = Backup.create(ctx)
         Prefs.set("cols", 4)
         Prefs.setHidden(emptySet())
@@ -165,5 +167,61 @@ class LogicTest {
         for (c in Weather.CITIES) assertTrue(c.name, c.lat in 8.5..23.4 && c.lon in 102.1..109.5)
         assertEquals(Weather.CITIES.size, Weather.CITIES.map { it.name }.toSet().size)
         assertNotNull(Weather.CITIES.find { it.name == "Đà Lạt" })
+    }
+
+    // Trang
+
+    @Test fun `trang trống được giữ, sắp lại và xóa trang không mất mục khác`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val s = LayoutStore(ctx)
+        s.items += listOf(app("a", 0), app("b", 1), app("c", 2), app("d", DOCK))
+        assertEquals(3, s.pages)
+        s.pages = 5
+        s.home = 2
+        s.saveNow()
+        val t = LayoutStore(ctx).also { it.load() }
+        assertEquals(5 to 2, t.pages to t.home)
+        // Đảo trang 3 lên đầu, bỏ trang 1, thêm một trang mới ở giữa
+        val gone = Grid.arrange(t.items, listOf(2, -1, 0))
+        assertEquals(listOf("b/.Main#0"), gone.map { it.key })
+        assertEquals(mapOf("c/.Main#0" to 0, "a/.Main#0" to 2, "d/.Main#0" to DOCK), t.items.associate { it.key to it.page })
+        t.pages = 3
+        assertEquals(3, t.pages)
+        assertEquals(2, t.home)
+    }
+
+    @Test fun `đọc được bố cục của bản 1_0_0`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        java.io.File(ctx.filesDir, "bo-cuc.json").writeText("""{"version":1,"items":[{"type":"APP","key":"a/.M#0","title":"A","page":1,"x":2,"y":3,"w":1,"h":1,"widgetId":0,"shortcutId":""}]}""")
+        val s = LayoutStore(ctx)
+        assertTrue(s.load())
+        assertEquals(listOf(2, 0, 1), listOf(s.pages, s.home, s.items.single().page))
+    }
+
+    // Biểu tượng riêng
+
+    @Test fun `tên thành phần trong gói biểu tượng`() {
+        assertEquals("com.a/com.a.Main", IconPack.component("ComponentInfo{com.a/com.a.Main}"))
+        assertEquals("com.a/com.a.Main", IconPack.component("ComponentInfo{com.a/.Main}"))
+        for (bad in listOf(null, "", ":BROWSER", "ComponentInfo{com.a}", "ComponentInfo{/x}")) assertNull(IconPack.component(bad))
+    }
+
+    @Test fun `biểu tượng và tên riêng sống qua sao lưu, tệp độc không ghi ra ngoài`() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        Prefs.init(ctx)
+        IconCache.init(ctx)
+        Custom.init(ctx)
+        Custom.setIcon("a/.Main#0", android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888))
+        Custom.setName("a/.Main#0", "Tên mới")
+        val saved = Custom.export()
+        saved.getJSONObject("icons").put("../../loi.png", saved.getJSONObject("icons").getString(saved.getJSONObject("icons").keys().next()))
+        Custom.setIcon("a/.Main#0", null)
+        Custom.setName("a/.Main#0", null)
+        assertFalse(Custom.touched("a/.Main#0"))
+        Custom.import(saved)
+        assertTrue(Custom.hasIcon("a/.Main#0"))
+        Custom.init(ctx)
+        assertEquals("Tên mới", Custom.name("a/.Main#0"))
+        assertFalse(java.io.File(ctx.filesDir.parentFile, "loi.png").exists())
     }
 }

@@ -71,7 +71,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
         progress = v.coerceIn(0f, 1f)
         translationY = travel * (1 - progress)
         // Càng mở càng đục, để biểu tượng phía sau không lẫn vào hàng thứ hai
-        val rest = if (p.dark) 0xC4 else 0xD6
+        val rest = 255 * Prefs.dockAlpha / 100
         panel.setColor(ColorUtils.setAlphaComponent(p.card, rest + ((0xFA - rest) * progress).toInt()))
         onProgress(progress)
         for (i in 0 until grid.childCount) grid.getChildAt(i).let {

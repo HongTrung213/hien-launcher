@@ -55,6 +55,7 @@ object Apps {
     private val callback = object : LauncherApps.Callback() {
         override fun onPackageRemoved(p: String, u: UserHandle) {
             IconCache.evict(p)
+            packGone(p)
             val s = serial(u)
             onRemoved.toList().forEach { it(p, s) }
             schedule()
@@ -64,8 +65,14 @@ object Apps {
         override fun onPackagesAvailable(p: Array<out String>, u: UserHandle, r: Boolean) = p.forEach(::changed)
         override fun onPackagesUnavailable(p: Array<out String>, u: UserHandle, r: Boolean) = schedule()
         override fun onShortcutsChanged(p: String, s: MutableList<ShortcutInfo>, u: UserHandle) {}
+        private fun packGone(p: String) {
+            if (p != Prefs.iconPack) return
+            IconPack.forget()
+            IconCache.clear()
+        }
         private fun changed(p: String) {
             IconCache.evict(p)
+            packGone(p)
             schedule()
         }
     }
@@ -99,8 +106,9 @@ object Apps {
             val acts = safe("liệt kê ứng dụng") { la.getActivityList(null, u) } ?: continue
             ok = true
             for (a in acts) {
-                val label = safe("tên ứng dụng") { a.label?.toString() }?.ifBlank { null } ?: a.componentName.packageName
-                out += AppInfo("${a.componentName.flattenToShortString()}#$s", label, a.componentName, u, a)
+                val key = "${a.componentName.flattenToShortString()}#$s"
+                val label = Custom.name(key) ?: safe("tên ứng dụng") { a.label?.toString() }?.ifBlank { null } ?: a.componentName.packageName
+                out += AppInfo(key, label, a.componentName, u, a)
             }
         }
         return if (ok) out.distinctBy { it.key }.sortedWith(VietText.byLabel) else null

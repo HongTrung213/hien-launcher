@@ -1,0 +1,114 @@
+package com.hien.launcher
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.view.accessibility.AccessibilityEvent
+
+/** Số thông báo đang chờ của từng ứng dụng. Khóa là "gói#hồ sơ". */
+object Badges {
+    @Volatile private var counts: Map<String, Int> = emptyMap()
+    val onChange = mutableListOf<() -> Unit>()
+
+    fun of(i: Item): Int = when (i.type) {
+        Type.FOLDER -> i.children.distinctBy { "${it.pkg}#${it.serial}" }.sumOf(::of)
+        Type.APP -> counts["${i.pkg}#${i.serial}"] ?: 0
+        else -> 0
+    }
+
+    fun set(m: Map<String, Int>) = Exec.main.post {
+        if (m == counts) return@post
+        counts = m
+        onChange.toList().forEach { it() }
+    }
+
+    fun allowed(ctx: Context) = Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty()
+        .split(':').any { ComponentName.unflattenFromString(it)?.packageName == ctx.packageName }
+}
+
+class BadgeService : NotificationListenerService() {
+    companion object {
+        @android.annotation.SuppressLint("StaticFieldLeak")
+        private var live: BadgeService? = null
+        fun recount() { live?.soon() }
+    }
+
+    private val count = Runnable {
+        if (Prefs.badges == "none") {
+            Badges.set(emptyMap())
+            return@Runnable
+        }
+        val list = safe("đếm thông báo") { activeNotifications } ?: return@Runnable
+        val rank = safe("xếp hạng thông báo") { currentRanking }
+        val r = Ranking()
+        val m = HashMap<String, Int>()
+        for (n in list) {
+            if (n.isOngoing || n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+            if (rank != null && rank.getRanking(n.key, r) && !r.canShowBadge()) continue
+            m.merge("${n.packageName}#${Apps.serial(n.user)}", n.notification.number.coerceIn(1, 99), Int::plus)
+        }
+        Badges.set(m)
+    }
+
+    /** Thông báo hay đến dồn dập, nên gom lại rồi mới đếm. */
+    private fun soon() {
+        Exec.main.removeCallbacks(count)
+        Exec.main.postDelayed(count, 200)
+    }
+
+    override fun onListenerConnected() { live = this; soon() }
+    override fun onListenerDisconnected() { live = null; Badges.set(emptyMap()) }
+    override fun onNotificationPosted(s: StatusBarNotification?) = soon()
+    override fun onNotificationRemoved(s: StatusBarNotification?) = soon()
+    override fun onDestroy() {
+        live = null
+        Exec.main.removeCallbacks(count)
+        super.onDestroy()
+    }
+}
+
+/** Chỉ tồn tại để gọi lệnh khóa màn hình; không nhận sự kiện nào. */
+class LockService : AccessibilityService() {
+    override fun onServiceConnected() { live = this }
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+    override fun onUnbind(i: Intent?): Boolean {
+        live = null
+        return super.onUnbind(i)
+    }
+
+    companion object {
+        @android.annotation.SuppressLint("StaticFieldLeak")
+        private var live: LockService? = null
+        val ready get() = live != null
+        fun lock(): Boolean = Build.VERSION.SDK_INT >= 28 && safe("khóa màn hình") { live?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) } == true
+    }
+}
+
+private const val RESTRICTED = "\n\nNếu máy báo \"Cài đặt bị hạn chế\": mở Thông tin ứng dụng của Hiên, chạm dấu ba chấm ở góc trên, chọn Cho phép cài đặt bị hạn chế, rồi thử lại."
+
+fun Activity.askLock() {
+    if (Build.VERSION.SDK_INT < 28) return toast(this, "Khóa bằng cử chỉ cần Android 9 trở lên")
+    confirm("Cho Hiên khóa màn hình", "Android chỉ cho khóa màn hình qua quyền Trợ năng. Ở trang tiếp theo, chọn Hiên rồi bật lên. Hiên không đọc nội dung màn hình.$RESTRICTED", "Mở cài đặt") {
+        open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+}
+
+fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang tiếp theo, bật Hiên để hiện chấm báo trên biểu tượng. Hiên chỉ đếm số thông báo của từng ứng dụng, không đọc hay lưu nội dung.$RESTRICTED", "Mở cài đặt") {
+    open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+}
+
+/** Những việc gán được cho cử chỉ. */
+object Gestures {
+    val ACTIONS = listOf("none" to "Không làm gì", "lock" to "Khóa màn hình", "notifications" to "Mở thông báo", "quick" to "Mở cài đặt nhanh",
+        "search" to "Mở tìm kiếm", "drawer" to "Mở ngăn ứng dụng", "dock" to "Mở rộng dock", "feed" to "Mở bảng tin", "app" to "Mở một ứng dụng…")
+
+    fun title(value: String) = if (value.startsWith("app:")) "Mở ${Apps.get(value.substring(4))?.label ?: "ứng dụng đã gỡ"}" else ACTIONS.find { it.first == value }?.second ?: "Không làm gì"
+}

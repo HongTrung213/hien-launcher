@@ -20,6 +20,7 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
         fun onSwipeUpEnd(velocity: Float)
         fun onSwipeDown()
         fun onEmptyLongPress(x: Float, y: Float)
+        fun onDoubleTap()
     }
 
     lateinit var callback: Callback
@@ -39,6 +40,10 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
 
     private val gestures = GestureDetector(ctx, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (mode == Mode.NONE && !(hasFeed && page == 0)) callback.onDoubleTap()
+            return true
+        }
         override fun onLongPress(e: MotionEvent) {
             if (mode == Mode.NONE && !(hasFeed && page == 0)) callback.onEmptyLongPress(e.x, e.y)
         }
@@ -84,7 +89,34 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
         }
     }
 
-    private fun notifyScroll() = callback.onPageScroll(if (width == 0) page.toFloat() else scrollX / width.toFloat())
+    private fun notifyScroll() {
+        val at = if (width == 0) page.toFloat() else scrollX / width.toFloat()
+        if (effect != "none") for (i in 0 until childCount) transform(getChildAt(i), i - at)
+        callback.onPageScroll(at)
+    }
+
+    /** Hiệu ứng chuyển trang; chỉ đổi thuộc tính vẽ nên không phải dàn lại. */
+    var effect = "none"
+
+    private fun transform(v: View, off: Float) {
+        val o = off.coerceIn(-1f, 1f)
+        val far = abs(o)
+        v.pivotY = v.height / 2f
+        when (effect) {
+            "fade" -> { v.alpha = 1 - far; v.translationX = off * width * -.6f * (1 - far) }
+            "zoom" -> {
+                v.pivotX = v.width / 2f
+                v.scaleX = 1 - far * .22f
+                v.scaleY = v.scaleX
+                v.alpha = 1 - far * .6f
+            }
+            "cube" -> {
+                v.cameraDistance = width * 12f
+                v.pivotX = if (o < 0) v.width.toFloat() else 0f
+                v.rotationY = o * 70f
+            }
+        }
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {

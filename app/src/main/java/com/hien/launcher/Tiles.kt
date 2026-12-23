@@ -72,6 +72,17 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         update()
     }
 
+    /** Ô thấp hoặc hẹp thì thu chữ lại và nhường chỗ cho giờ. */
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        val d = resources.displayMetrics.density
+        post {
+            time.textSize = minOf(52f, h / d * .56f, w / d * .22f).coerceAtLeast(20f)
+            date.textSize = if (h / d < 74 || w / d < 240) 12f else 15f
+            weather.visibility = if (w / d < 240) View.GONE else View.VISIBLE
+        }
+    }
+
     fun update() {
         val c = Calendar.getInstance()
         time.text = Time.clock(context, c)

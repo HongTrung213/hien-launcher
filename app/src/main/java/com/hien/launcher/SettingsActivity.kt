@@ -97,27 +97,47 @@ class SettingsActivity : ComponentActivity() {
             choice(R.drawable.ic_palette, "Chế độ màu", "theme", "system", listOf("system" to "Theo hệ thống", "light" to "Sáng", "dark" to "Tối"))
             accents()
             choice(R.drawable.ic_circle, "Hình dạng biểu tượng", "iconShape", "bo", listOf("bo" to "Bo mềm", "tron" to "Tròn", "vuong" to "Vuông", "he_thong" to "Theo hệ thống")) { IconCache.clear() }
-            number(R.drawable.ic_resize, "Cỡ biểu tượng", "iconSize", Prefs.iconSize, listOf(80, 90, 100, 110, 120, 130)) { "$it%" }
+            choice(R.drawable.ic_effect, "Kiểu màu biểu tượng", "iconStyle", "goc", listOf("goc" to "Màu gốc", "don_sac" to "Đơn sắc theo màu nhấn")) { IconCache.clear() }
+            line(R.drawable.ic_pack, "Gói biểu tượng", packName()) { choosePack() }
+            line(R.drawable.ic_edit, "Biểu tượng và tên từng ứng dụng", "Nhấn giữ ứng dụng, chọn Đổi biểu tượng và tên") {
+                confirm("Đổi từng biểu tượng", "Ở màn hình chính, dock hay ngăn ứng dụng: nhấn giữ một ứng dụng hoặc thư mục, rồi chọn Đổi biểu tượng và tên. Bạn có thể dùng ảnh trong máy, hình trong gói biểu tượng hoặc biểu tượng của ứng dụng khác.", "Đã hiểu", null) {}
+            }
+            number(R.drawable.ic_resize, "Cỡ biểu tượng", "iconSize", Prefs.iconSize, listOf(70, 80, 90, 100, 110, 120, 130)) { "$it%" }
             switch(R.drawable.ic_note, "Tên dưới biểu tượng", null, "labels", Prefs.labels)
+            number(R.drawable.ic_text, "Cỡ chữ tên ứng dụng", "labelSize", Prefs.labelSize, (10..16).toList()) { "$it" }
+            badgeLine()
         }
         section(col, "Màn hình chính") {
-            number(R.drawable.ic_grid, "Số cột", "cols", Prefs.cols, (4..6).toList()) { "$it cột" }
-            number(R.drawable.ic_grid, "Số hàng", "rows", Prefs.rows, (4..8).toList()) { "$it hàng" }
-            choice(R.drawable.ic_gesture, "Vuốt xuống", "swipeDown", "notifications", listOf("notifications" to "Mở thông báo", "search" to "Mở tìm kiếm", "none" to "Không làm gì"))
+            number(R.drawable.ic_grid, "Số cột", "cols", Prefs.cols, (3..7).toList()) { "$it cột" }
+            number(R.drawable.ic_grid, "Số hàng", "rows", Prefs.rows, (4..9).toList()) { "$it hàng" }
+            line(R.drawable.ic_add_page, "Trang", "Thêm, xóa, sắp xếp và chọn trang chính") {
+                LauncherActivity.openPages = true
+                open(Intent(this@SettingsActivity, LauncherActivity::class.java))
+            }
+            choice(R.drawable.ic_effect, "Hiệu ứng chuyển trang", "effect", "none", listOf("none" to "Trượt", "fade" to "Mờ dần", "zoom" to "Thu nhỏ", "cube" to "Xoay khối"))
+            switch(R.drawable.ic_page, "Dấu chấm trang", null, "dots", Prefs.dots)
+            switch(R.drawable.ic_opacity, "Thanh trạng thái", "Tắt để ẩn giờ và pin ở mép trên", "statusBar", Prefs.statusBar)
             switch(R.drawable.ic_page, "Bảng tin", "Trang bên trái với lịch, việc cần làm, ghi chú", "feed", Prefs.feed)
             switch(R.drawable.ic_lock, "Khóa bố cục", "Tránh lỡ tay dời hay xóa biểu tượng", "locked", Prefs.locked)
             line(R.drawable.ic_sunny, "Thời tiết", Prefs.city.ifEmpty { "Chưa chọn thành phố" }) { chooseCity { main() } }
         }
+        section(col, "Cử chỉ") {
+            gesture(R.drawable.ic_tap, "Chạm đúp chỗ trống", "doubleTap", Prefs.doubleTap)
+            gesture(R.drawable.ic_gesture, "Vuốt xuống", "swipeDown", Prefs.swipeDown)
+        }
         section(col, "Dock") {
-            number(R.drawable.ic_dock, "Số biểu tượng mỗi hàng", "dockCols", Prefs.dockCols, (4..6).toList()) { "$it biểu tượng" }
+            number(R.drawable.ic_opacity, "Độ đậm của nền", "dockAlpha", Prefs.dockAlpha, listOf(0, 20, 40, 60, 80, 100)) { if (it == 0) "Trong suốt" else "$it%" }
+            switch(R.drawable.ic_note, "Tên dưới biểu tượng", null, "dockLabels", Prefs.dockLabels)
+            number(R.drawable.ic_dock, "Số biểu tượng mỗi hàng", "dockCols", Prefs.dockCols, (3..7).toList()) { "$it biểu tượng" }
             switch(R.drawable.ic_dock, "Dock hai nấc", "Vuốt lên để thấy hàng thứ hai và nút nhanh", "dockExpand", Prefs.dockExpand)
         }
         section(col, "Ngăn ứng dụng") {
             switch(R.drawable.ic_tasks, "Hiện dạng danh sách", null, "drawerList", Prefs.drawerList)
             if (!Prefs.drawerList) {
-                number(R.drawable.ic_grid, "Số cột", "drawerCols", Prefs.drawerCols, (4..6).toList()) { "$it cột" }
+                number(R.drawable.ic_grid, "Số cột", "drawerCols", Prefs.drawerCols, (3..6).toList()) { "$it cột" }
                 switch(R.drawable.ic_apps, "Hàng mở gần đây", null, "drawerRecent", Prefs.drawerRecent)
             }
+            number(R.drawable.ic_opacity, "Độ đậm của nền", "drawerAlpha", Prefs.drawerAlpha, listOf(60, 70, 80, 90, 100)) { "$it%" }
             line(R.drawable.ic_hide, "Ứng dụng ẩn", if (Prefs.hidden.isEmpty()) "Chưa ẩn ứng dụng nào" else "Đang ẩn ${Prefs.hidden.size} ứng dụng") { hiddenApps() }
         }
         section(col, "Dữ liệu") {
@@ -179,6 +199,56 @@ class SettingsActivity : ComponentActivity() {
         line(icon, title, name(now)) { choose(title, options.map(name), options.indexOf(now)) { Prefs.set(key, options[it]); main() } }
     }
 
+    private fun LinearLayout.gesture(icon: Int, title: String, key: String, now: String) {
+        line(icon, title, Gestures.title(now)) {
+            choose(title, Gestures.ACTIONS.map { it.second }, Gestures.ACTIONS.indexOfFirst { it.first == now.substringBefore(':') }) { i ->
+                val v = Gestures.ACTIONS[i].first
+                if (v == "app") {
+                    val apps = Apps.all
+                    choose("Mở ứng dụng nào?", apps.map { it.label }, apps.indexOfFirst { "app:${it.key}" == now }) { Prefs.set(key, "app:${apps[it].key}"); main() }
+                } else {
+                    Prefs.set(key, v)
+                    main()
+                    if (v == "lock" && !LockService.ready) askLock()
+                }
+            }
+        }
+    }
+
+    private fun LinearLayout.badgeLine() {
+        val kinds = listOf("none" to "Tắt", "dot" to "Chấm đỏ", "number" to "Số thông báo")
+        val at = kinds.indexOfFirst { it.first == Prefs.badges }.coerceAtLeast(0)
+        val ok = Badges.allowed(this@SettingsActivity)
+        line(R.drawable.ic_badge, "Báo thông báo trên biểu tượng", if (at > 0 && !ok) "Chưa có quyền, chạm để cấp" else kinds[at].second) {
+            if (at > 0 && !ok) return@line askBadges()
+            choose("Báo thông báo trên biểu tượng", kinds.map { it.second }, at) {
+                Prefs.set("badges", kinds[it].first)
+                main()
+                if (it > 0 && !ok) askBadges() else if (ok) safe("đếm lại") {
+                    android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this@SettingsActivity, BadgeService::class.java))
+                    BadgeService.recount()
+                }
+            }
+        }
+    }
+
+    private fun packName() = Prefs.iconPack.let { p ->
+        if (p.isEmpty()) "Không dùng" else safe("tên gói") { packageManager.getApplicationInfo(p, 0).loadLabel(packageManager).toString() } ?: "Gói đã bị gỡ"
+    }
+
+    private fun choosePack() {
+        val packs = IconPack.installed(this)
+        if (packs.isEmpty()) return confirm("Chưa có gói biểu tượng nào", "Cài một gói từ CH Play (tìm \"icon pack\") rồi quay lại đây. Hiên đọc được các gói làm cho Nova, ADW, GO.", "Tìm trên CH Play") {
+            open(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=icon%20pack&c=apps")), "Máy không có CH Play")
+        }
+        choose("Gói biểu tượng", listOf("Không dùng") + packs.map { it.second }, packs.indexOfFirst { it.first == Prefs.iconPack } + 1) {
+            Prefs.set("iconPack", if (it == 0) "" else packs[it - 1].first)
+            IconPack.forget()
+            IconCache.clear()
+            main()
+        }
+    }
+
     private fun LinearLayout.accents() {
         addView(context.label("Màu nhấn: ${Palette.ACCENTS[Prefs.accent].name}", 16, p.text), lp(MATCH, WRAP, l = dp(54), t = dp(10)))
         addView(context.row {
@@ -188,7 +258,7 @@ class SettingsActivity : ComponentActivity() {
                     contentDescription = "Màu ${a.name}" + if (i == Prefs.accent) ", đang chọn" else ""
                     addView(View(context).apply { background = round(c, dp(16).toFloat()) }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
                     if (i == Prefs.accent) addView(context.icon(R.drawable.ic_check, p.onAccent), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-                    setOnClickListener { Prefs.set("accent", i); main() }
+                    setOnClickListener { Prefs.set("accent", i); if (Prefs.iconStyle == "don_sac") IconCache.clear(); main() }
                 }, lp(0, dp(48), 1f))
             }
         }, lp(MATCH, WRAP, l = dp(42), r = dp(8), b = dp(6)))
@@ -288,7 +358,7 @@ class SettingsActivity : ComponentActivity() {
 
 /** Tệp sao lưu: một JSON gồm bố cục, cài đặt và sổ tay. Tiện ích không mang theo được nên bị bỏ ra. */
 object Backup {
-    private val KEYS = listOf("theme", "accent", "iconShape", "iconSize", "labels", "cols", "rows", "locked", "feed", "swipeDown",
+    private val KEYS = listOf("theme", "accent", "iconShape", "iconSize", "labels", "labelSize", "iconPack", "iconStyle", "badges", "dots", "effect", "statusBar", "doubleTap", "dockAlpha", "dockLabels", "drawerAlpha", "cols", "rows", "locked", "feed", "swipeDown",
         "dockCols", "dockExpand", "drawerCols", "drawerList", "drawerRecent", "city")
 
     fun create(ctx: android.content.Context): String {
@@ -299,6 +369,7 @@ object Backup {
             .put("layout", JSONObject(store.encode()))
             .put("prefs", JSONObject().apply { for (k in KEYS) all[k]?.let { put(k, it) } })
             .put("hidden", JSONArray(Prefs.hidden.toList()))
+            .put("custom", Custom.export())
             .put("notebook", JSONObject(Notebook.encode())).toString(1)
     }
 
@@ -321,9 +392,13 @@ object Backup {
         e.putString("notebook", book)
         e.putInt("restored", Prefs.sp.getInt("restored", 0) + 1)
         val store = LayoutStore(ctx)
-        store.items += items
+        store.decode(o.getJSONObject("layout").toString())
+        store.items.retainAll { it.type != Type.WIDGET }
         store.saveNow()
         e.commit()
+        Custom.import(o.optJSONObject("custom") ?: JSONObject())
+        IconPack.forget()
+        Apps.reload()
         Exec.main.post { Notebook.decode(book) }
     }
 }

@@ -33,37 +33,86 @@ object IconCache {
     fun trim() = cache.trimToSize(cache.maxSize() / 3)
     fun evict(pkg: String) = cache.snapshot().keys.filter { it.startsWith("$pkg/") }.forEach { cache.remove(it) }
 
-    fun idOf(i: Item) = if (i.type == Type.SHORTCUT) "${i.pkg}/@${i.shortcutId}#${i.serial}" else i.key
+    private var colors = ""
+
+    /** Biểu tượng đơn sắc phải vẽ lại khi đổi sáng/tối hay màu nhấn. */
+    fun colorsAre(c: String) {
+        if (c != colors) clear()
+        colors = c
+    }
+
+    fun drop(id: String) { cache.remove(id) }
+
+    fun idOf(i: Item) = if (i.type == Type.FOLDER) "thu-muc/${i.uid}" else if (i.type == Type.SHORTCUT) "${i.pkg}/@${i.shortcutId}#${i.serial}" else i.key
 
     fun load(i: Item, done: (Bitmap) -> Unit) {
         val id = idOf(i)
         if (i.type == Type.SHORTCUT) request(id, done) {
-            Apps.shortcuts(i.pkg, i.serial, listOf(i.shortcutId)).firstOrNull()?.let(Apps::shortcutIcon)
+            Apps.shortcuts(i.pkg, i.serial, listOf(i.shortcutId)).firstOrNull()?.let(Apps::shortcutIcon)?.let { render(it, size, Prefs.iconShape) }
         } else load(i.key, done)
     }
 
-    fun load(key: String, done: (Bitmap) -> Unit) = request(key, done) {
-        val app = Apps.get(key)
-        val d = safe("biểu tượng") { app?.activity?.getIcon(ctx.resources.displayMetrics.densityDpi) }
-        if (d != null && app != null && app.user != android.os.Process.myUserHandle()) {
-            val b = BitmapDrawable(ctx.resources, render(d, size, Prefs.iconShape))
-            safe("huy hiệu") { ctx.packageManager.getUserBadgedIcon(b, app.user) }?.let { Raw(it) } ?: b
-        } else d
+    fun load(key: String, done: (Bitmap) -> Unit) = request(key, done) { original(key, true) }
+
+    /** Biểu tượng của ứng dụng khi chưa bị người dùng thay: theo gói, theo kiểu đơn sắc hoặc nguyên gốc. */
+    fun original(key: String, badge: Boolean = false): Bitmap? {
+        val app = Apps.get(key) ?: return null
+        val shape = Prefs.iconShape
+        val pack = IconPack.open(ctx, Prefs.iconPack)
+        val themed = pack?.iconFor("${app.component.packageName}/${app.component.className}")
+        val bmp = if (themed != null) render(themed, size, if (themed is AdaptiveIconDrawable) shape else "he_thong") else {
+            val d = safe("biểu tượng") { app.activity?.getIcon(ctx.resources.displayMetrics.densityDpi) } ?: return null
+            when {
+                Prefs.iconStyle == "don_sac" -> mono(d)
+                else -> pack?.frame(render(d, size, "he_thong")) ?: render(d, size, shape)
+            }
+        }
+        if (!badge || app.user == android.os.Process.myUserHandle()) return bmp
+        return safe("huy hiệu") { ctx.packageManager.getUserBadgedIcon(BitmapDrawable(ctx.resources, bmp), app.user) }?.let { render(it, size, "he_thong") } ?: bmp
     }
 
-    private class Raw(val d: Drawable) : android.graphics.drawable.InsetDrawable(d, 0)
+    /** Hai màu theo màu nhấn. Ứng dụng có sẵn lớp đơn sắc (Android 13) thì dùng lớp đó, còn lại chuyển từ độ sáng của hình. */
+    private fun mono(d: Drawable): Bitmap {
+        val p = Palette(ctx)
+        val shape = Prefs.iconShape.let { if (it == "he_thong") "bo" else it }
+        val back = androidx.core.graphics.ColorUtils.blendARGB(p.card, p.accent, if (p.dark) .22f else .16f)
+        val glyph = if (android.os.Build.VERSION.SDK_INT >= 33) (d as? AdaptiveIconDrawable)?.monochrome else null
+        val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(art)
+        if (glyph != null) {
+            c.drawColor(back)
+            val e = size / 4
+            glyph.mutate().apply { setBounds(-e, -e, size + e, size + e); setTint(p.accent); draw(c) }
+        } else {
+            val px = IntArray(size * size)
+            render(d, size, "vuong").getPixels(px, 0, size, 0, 0, size, size)
+            for (i in px.indices) {
+                val lum = (Color.red(px[i]) * 54 + Color.green(px[i]) * 183 + Color.blue(px[i]) * 19) / 256f / 255f
+                px[i] = androidx.core.graphics.ColorUtils.blendARGB(if (p.dark) back else p.accent, if (p.dark) p.accent else back, lum)
+            }
+            art.setPixels(px, 0, size, 0, 0, size, size)
+        }
+        return clip(art, shape)
+    }
 
-    private fun request(id: String, done: (Bitmap) -> Unit, source: () -> Drawable?) {
+    private fun request(id: String, done: (Bitmap) -> Unit, source: () -> Bitmap?) {
         cache.get(id)?.let { return done(it) }
         Exec.icons.execute {
             val hit = cache.get(id)
-            val d = if (hit == null) source() else null
-            val bmp = hit ?: safe("vẽ biểu tượng") {
-                render(d ?: ctx.packageManager.defaultActivityIcon, size, if (d is Raw) "he_thong" else Prefs.iconShape)
-            } ?: return@execute
-            if (d != null) cache.put(id, bmp) // biểu tượng tạm thì không giữ, lần sau thử lại
+            val made = if (hit == null) Custom.icon(id) ?: safe("vẽ biểu tượng") { source() } else null
+            if (made != null) cache.put(id, made) // biểu tượng tạm thì không giữ, lần sau thử lại
+            val bmp = hit ?: made ?: safe("biểu tượng tạm") { render(ctx.packageManager.defaultActivityIcon, size, Prefs.iconShape) } ?: return@execute
             Exec.main.post { done(bmp) }
         }
+    }
+
+    /** Cắt ảnh vuông theo hình dạng, viền mịn. */
+    fun clip(art: Bitmap, shape: String): Bitmap {
+        val out = Bitmap.createBitmap(art.width, art.height, Bitmap.Config.ARGB_8888)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        p.shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        Canvas(out).drawPath(shapePath(shape, art.width.toFloat()), p)
+        return out
     }
 
     fun shapePath(shape: String, s: Float): Path = Path().apply {
@@ -84,12 +133,9 @@ object IconCache {
     }
 
     fun render(d: Drawable, size: Int, shape: String): Bitmap {
-        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val c = Canvas(out)
-        if (shape == "he_thong") {
+        if (shape == "he_thong") return Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also {
             d.setBounds(0, 0, size, size)
-            d.draw(c)
-            return out
+            d.draw(Canvas(it))
         }
         val art = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val ac = Canvas(art)
@@ -102,9 +148,6 @@ object IconCache {
             d.setBounds(m, m, size - m, size - m)
             d.draw(ac)
         }
-        val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        p.shader = BitmapShader(art, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        c.drawPath(shapePath(shape, size.toFloat()), p)
-        return out
+        return clip(art, shape)
     }
 }

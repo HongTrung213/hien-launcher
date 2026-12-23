@@ -2,4 +2,7 @@
     <string name="app_name">Hiên</string>
     <string name="settings_name">Cài đặt Hiên</string>
     <string name="pin_name">Thêm vào màn hình chính</string>
+    <string name="lock_name">Hiên: khóa màn hình bằng cử chỉ</string>
+    <string name="lock_about">Chỉ dùng để khóa màn hình khi bạn làm cử chỉ đã chọn trong Hiên. Không đọc nội dung màn hình.</string>
+    <string name="badge_name">Hiên: chấm báo trên biểu tượng</string>
 </resources>

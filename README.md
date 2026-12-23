@@ -2,11 +2,11 @@
 
 Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với người từng dùng Microsoft Launcher. Không quảng cáo, không thu thập dữ liệu.
 
-![Màn hình chính, dock mở, bảng tin và ngăn ứng dụng](docs/man-hinh.png)
+![Màn hình chính, quản lý trang, đổi biểu tượng, bảng tin và ngăn ứng dụng](docs/man-hinh.png)
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.0.0, khoảng 460 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.1.0, khoảng 500 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -14,11 +14,15 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 
 ## Có gì
 
-- **Màn hình chính**: đồng hồ, ngày dương và âm lịch, thời tiết, tìm kiếm, tiện ích, thư mục, nhiều trang.
+- **Màn hình chính**: đồng hồ, ngày dương và âm lịch, thời tiết, tìm kiếm, tiện ích, thư mục.
+- **Nhiều trang**: nhấn giữ chỗ trống để thêm trang (tối đa 20), sắp xếp, xóa hay chọn trang chính. Có bốn hiệu ứng chuyển trang.
+- **Biểu tượng riêng**: nhấn giữ một ứng dụng, chọn đổi biểu tượng và tên. Lấy biểu tượng từ ảnh trong máy, gói biểu tượng hay ứng dụng khác. Có thể dùng một gói biểu tượng hoặc kiểu đơn sắc cho cả máy.
+- **Báo thông báo**: chấm đỏ hoặc số trên biểu tượng.
+- **Cử chỉ**: tự chọn việc làm khi chạm đúp hay vuốt xuống, như khóa màn hình hoặc mở một ứng dụng.
 - **Dock hai nấc**: vuốt lên để thấy hàng ứng dụng thứ hai và các nút đèn pin, mạng, Bluetooth, âm lượng.
 - **Ngăn ứng dụng**: xếp theo chữ cái, tìm không cần gõ dấu ("may anh" ra "Máy ảnh"), ẩn ứng dụng.
 - **Bảng tin**: ứng dụng hay dùng, lịch, việc cần làm, ghi chú.
-- **Tùy chỉnh**: sáng/tối, sáu màu nhấn, hình dạng và cỡ biểu tượng, số cột và hàng, khóa bố cục, sao lưu ra tệp.
+- **Tùy chỉnh**: sáng/tối, sáu màu nhấn, hình dạng và cỡ biểu tượng, cỡ chữ, số cột và hàng, độ đậm của dock, ẩn thanh trạng thái, khóa bố cục, sao lưu ra tệp.
 
 ## Để ổn định
 
@@ -28,12 +32,16 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 
 ## Quyền
 
+Trên Android 13 trở lên, máy có thể chặn hai quyền Truy cập thông báo và Hỗ trợ tiếp cận với ứng dụng cài từ tệp. Khi đó mở Cài đặt máy, mục Ứng dụng, Hiên, chạm dấu ba chấm rồi chọn "Cho phép cài đặt bị hạn chế".
+
 | Quyền | Để làm gì |
 | --- | --- |
 | Xem danh sách ứng dụng | Hiện và mở ứng dụng |
 | Mạng | Tải thời tiết, chỉ khi bạn đã chọn thành phố |
 | Lịch | Thẻ Lịch trong bảng tin, chỉ hỏi khi bạn bật |
 | Mở bảng thông báo | Cử chỉ vuốt xuống |
+| Truy cập thông báo | Chấm báo trên biểu tượng, chỉ khi bạn bật. Hiên chỉ đếm số thông báo, không lưu nội dung |
+| Hỗ trợ tiếp cận | Khóa màn hình bằng chạm đúp, chỉ khi bạn bật. Hiên không đọc nội dung màn hình |
 | Yêu cầu gỡ ứng dụng | Mục "Gỡ cài đặt" (máy vẫn hỏi lại) |
 
 ## Tự build

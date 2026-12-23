@@ -23,6 +23,8 @@ class BubbleView(ctx: Context) : TextView(ctx) {
     /** Nền thư mục: kính mờ trên hình nền, xám nhạt trên dock. */
     var folderColor = 0x73FFFFFF
     private var bound: String? = null
+    private var counted: Item? = null
+    private var badge = 0
 
     init {
         gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
@@ -30,7 +32,7 @@ class BubbleView(ctx: Context) : TextView(ctx) {
         ellipsize = TextUtils.TruncateAt.END
         includeFontPadding = false
         typeface = Font.medium(ctx)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, Prefs.labelSize.toFloat())
         compoundDrawablePadding = dp(6)
         setPadding(dp(3), dp(4), dp(3), 0)
     }
@@ -42,7 +44,39 @@ class BubbleView(ctx: Context) : TextView(ctx) {
         if (!showLabel) compoundDrawablePadding = 0
     }
 
+    /** Cập nhật chấm báo mà không phải dựng lại biểu tượng. */
+    fun refreshBadge() {
+        val n = if (Prefs.badges == "none") 0 else counted?.let(Badges::of) ?: 0
+        if (n != badge) {
+            badge = n
+            invalidate()
+        }
+        contentDescription = if (n > 0) "$text, $n thông báo" else text
+    }
+
+    override fun onDraw(c: Canvas) {
+        super.onDraw(c)
+        if (badge == 0 || iconPx == 0) return
+        val number = Prefs.badges == "number"
+        val r = if (number) dp(9).toFloat() else dp(6).toFloat()
+        val x = (width + iconPx) / 2f - r * .7f
+        val y = paddingTop + r * .7f
+        BADGE.color = 0xFFD32F3D.toInt()
+        c.drawCircle(x, y, r, BADGE)
+        if (!number) return
+        BADGE.color = -1
+        BADGE.textSize = r * 1.15f
+        BADGE.typeface = Font.bold(context)
+        if (badge > 99) BADGE.textSize = r * .85f
+        c.drawText(if (badge > 99) "99+" else "$badge", x, y - (BADGE.ascent() + BADGE.descent()) / 2, BADGE)
+    }
+
+    private companion object {
+        val BADGE = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    }
+
     fun bind(item: Item) {
+        counted = item
         text = item.title
         contentDescription = item.title
         if (item.type == Type.FOLDER) {
@@ -50,21 +84,22 @@ class BubbleView(ctx: Context) : TextView(ctx) {
             contentDescription = "Thư mục $text"
             bound = null
             icon(FolderDrawable(item, this, folderColor))
+            refreshBadge()
+            val own = IconCache.idOf(item)
+            if (item.uid.isNotEmpty() && Custom.hasIcon(own)) {
+                bound = own
+                Exec.icons.execute { Custom.icon(own)?.let { b -> Exec.main.post { if (bound == own) icon(BitmapDrawable(resources, b)) } } }
+            }
             return
         }
         val id = IconCache.idOf(item)
         bound = id
         if (IconCache.peek(id) == null) icon(round(0x22808080, iconPx * .28f))
         IconCache.load(item) { if (bound == id) icon(BitmapDrawable(resources, it)) }
+        refreshBadge()
     }
 
-    fun bind(app: AppInfo) {
-        text = app.label
-        contentDescription = app.label
-        bound = app.key
-        if (IconCache.peek(app.key) == null) icon(round(0x22808080, iconPx * .28f))
-        IconCache.load(app.key) { if (bound == app.key) icon(BitmapDrawable(resources, it)) }
-    }
+    fun bind(app: AppInfo) = bind(Item(Type.APP, app.key, app.label))
 
     private fun icon(d: Drawable) {
         d.setBounds(0, 0, iconPx, iconPx)

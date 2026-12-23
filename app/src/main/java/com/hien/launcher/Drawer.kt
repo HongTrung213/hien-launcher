@@ -49,7 +49,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(p.ground)
+        setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 255 * Prefs.drawerAlpha / 100))
         isClickable = true
         visibility = INVISIBLE
 
@@ -146,6 +146,10 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         adapter.notifyDataSetChanged()
         if (raw.isNotEmpty()) list.scrollToPosition(0)
         post { markLetter() }
+    }
+
+    fun refreshBadges() {
+        for (i in 0 until list.childCount) (list.getChildAt(i) as? BubbleView)?.refreshBadge()
     }
 
     private fun runFirst() {
