@@ -57,21 +57,57 @@ class TasksTile(private val host: LauncherActivity, private val p: Palette) : Pa
         list.removeAllViews()
         if (Notebook.tasks.isEmpty()) return list.addView(host.label("Chưa có việc nào. Chạm dấu cộng để thêm.", 14, p.dim, lines = 2))
         val room = ((height - dp(66)) / dp(38)).coerceAtLeast(1)
-        val all = Notebook.tasks.sortedBy { it.done }
+        val all = Notebook.sortedTasks()
         val shown = if (all.size > room) all.take((room - 1).coerceAtLeast(1)) else all
         for (t in shown) list.addView(host.row {
             addView(host.icon(if (t.done) R.drawable.ic_done else R.drawable.ic_circle, if (t.done) p.accent else p.dim,
                 if (t.done) "Đánh dấu chưa xong: ${t.text}" else "Đánh dấu đã xong: ${t.text}").apply {
                 setPadding(0, dp(8), dp(12), dp(8))
-                setOnClickListener { t.done = !t.done; Notebook.save() }
+                setOnClickListener { host.tickTask(t) }
             }, lp(dp(34), dp(38)))
             addView(host.label(t.text, 15, if (t.done) p.dim else p.text).apply {
                 if (t.done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                 gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener { host.editTask(t) }
             }, lp(0, dp(38), 1f))
+            if (t.at > 0 && !t.done) addView(host.label(Time.moment(host, t.at).removePrefix("Hôm nay "), 13, if (t.at < System.currentTimeMillis()) p.red else p.dim), lp(WRAP, WRAP, l = dp(8), r = dp(8)))
         })
-        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa trong bảng tin", 13, p.dim), lp(WRAP, WRAP, t = dp(6)))
+        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa", 13, p.dim).apply { setOnClickListener { host.openTab(Drawer.TASKS) } }, lp(WRAP, WRAP, t = dp(6)))
+    }
+}
+
+/** Ghi chú ghim và mới sửa, mỗi dòng một ghi chú. */
+@SuppressLint("ViewConstructor")
+class NotesTile(private val host: LauncherActivity, private val p: Palette) : PanelTile(host, p) {
+    private val list = host.column()
+
+    init {
+        Notebook.load()
+        card.addView(host.column {
+            setPadding(dp(16), dp(2), dp(6), dp(8))
+            addView(host.row {
+                addView(host.icon(R.drawable.ic_note, p.accent), lp(dp(20), dp(20), r = dp(10)))
+                addView(host.label("Ghi chú", 15, p.text, Font.bold(host)).apply { setOnClickListener { host.openTab(Drawer.NOTES) } }, lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm ghi chú", p.dark) { host.editNote(null) }, lp(dp(48), dp(44)))
+            })
+            addView(list, lp(MATCH, 0, 1f))
+        }, LayoutParams(MATCH, MATCH))
+        fill()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (h != oh) post { fill() }
+    }
+
+    fun fill() {
+        list.removeAllViews()
+        if (Notebook.notes.isEmpty()) return list.addView(host.label("Chưa có ghi chú nào. Chạm dấu cộng để viết.", 14, p.dim, lines = 2))
+        for (n in Notebook.sortedNotes().take(((height - dp(66)) / dp(38)).coerceAtLeast(1))) list.addView(host.row {
+            addView(host.label(n.title, 15, p.text).apply { gravity = Gravity.CENTER_VERTICAL }, lp(if (n.body.isEmpty()) 0 else WRAP, dp(38), if (n.body.isEmpty()) 1f else 0f))
+            if (n.body.isNotEmpty()) addView(host.label(n.body.replace('\n', ' '), 14, p.dim).apply { gravity = Gravity.CENTER_VERTICAL }, lp(0, dp(38), 1f, l = dp(10), r = dp(10)))
+            setOnClickListener { host.editNote(n) }
+        })
     }
 }
 

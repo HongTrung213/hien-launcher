@@ -7,13 +7,14 @@ import org.json.JSONObject
 import java.io.File
 import kotlin.math.abs
 
-enum class Type { APP, SHORTCUT, FOLDER, WIDGET, CLOCK, SEARCH, QUICK, MONTH, TASKS }
+enum class Type { APP, SHORTCUT, FOLDER, WIDGET, CLOCK, SEARCH, QUICK, MONTH, TASKS, NOTES }
 
 /** Tiện ích do Hiên tự vẽ: tên, biểu tượng, số hàng khi mới thêm. */
 enum class Builtin(val type: Type, val title: String, val icon: Int, val rows: Int) {
     QUICK(Type.QUICK, "Truy cập nhanh", R.drawable.ic_quick, 1),
     MONTH(Type.MONTH, "Lịch tháng, có âm lịch", R.drawable.ic_month, 3),
     TASKS(Type.TASKS, "Việc cần làm", R.drawable.ic_tasks, 2),
+    NOTES(Type.NOTES, "Ghi chú", R.drawable.ic_note, 2),
     CLOCK(Type.CLOCK, "Đồng hồ và thời tiết", R.drawable.ic_partly, 1),
     SEARCH(Type.SEARCH, "Thanh tìm kiếm", R.drawable.ic_search, 1);
 

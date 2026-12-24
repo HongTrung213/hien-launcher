@@ -27,6 +27,7 @@ import kotlin.math.roundToInt
 open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLayout(host) {
     init {
         if (dim != 0) setBackgroundColor(dim)
+        isFocusable = false // không thì cả lớp bị tô xám khi dùng phím Quay lại hay bàn phím
         isClickable = true
         setOnClickListener { close() }
         alpha = 0f

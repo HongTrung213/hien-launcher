@@ -68,9 +68,13 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     private val months = mutableListOf<MonthTile>()
     private val taskTiles = mutableListOf<TasksTile>()
+    private val noteTiles = mutableListOf<NotesTile>()
     private val notebookChanged: () -> Unit = {
         feed?.fillTasks()
+        feed?.fillNotes()
         taskTiles.forEach { it.fill() }
+        noteTiles.forEach { it.fill() }
+        drawer.fillBook()
     }
 
     // Vòng đời
@@ -104,6 +108,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         bindAll()
         workspace.setPage(homeAt, false)
         Notebook.changed = notebookChanged
+        root.post { Reminders.ring() } // bị buộc dừng thì máy xóa chuông đã hẹn, nên mở lên là đặt lại
         Badges.onChange += badgesChanged
         Apps.onChange += appsChanged
         Apps.onRemoved += appRemoved
@@ -121,6 +126,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })
+        if (b == null && intent?.action == SHOW_TASKS) root.post { openTab(Drawer.TASKS) }
         if (CrashGuard.safeMode) safeModeNotice() else if (!Prefs.welcomed) root.post { showOverlay(Welcome(this, p)) }
     }
 
@@ -171,6 +177,11 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
+        if (i.action == SHOW_TASKS) {
+            overlays.toList().forEach(::closeOverlay)
+            root.post { if (root.height > 0) openTab(Drawer.TASKS) }
+            return
+        }
         if (i.action != Intent.ACTION_MAIN) return
         val visible = window.decorView.hasWindowFocus()
         root.cancel()
@@ -183,7 +194,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     override fun onConfigurationChanged(c: Configuration) {
         super.onConfigurationChanged(c)
-        overlays.toList().forEach(::closeOverlay)
+        overlays.filter { it !is NoteEditor }.forEach(::closeOverlay)
         root.cancel()
     }
 
@@ -270,6 +281,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             val a = if (v > .5f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             workspace.importantForAccessibility = a
             dock.importantForAccessibility = a
+            // Bàn phím rời cũng không được chọn trúng thứ nằm phía sau
+            val f = if (v > .5f) android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS else android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            workspace.descendantFocusability = f
+            dock.descendantFocusability = f
             bars()
         }
         drawer.onLayer = { on ->
@@ -339,6 +354,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         clocks.clear()
         months.clear()
         taskTiles.clear()
+        noteTiles.clear()
         torchTiles.clear()
         workspace.removeAllViews()
         feed?.let { workspace.addView(it) }
@@ -363,7 +379,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
                 passLong(c, c)
             }
             Type.SEARCH -> SearchTile(this, glass) { openSearch() }.also { it.setOnLongClickListener(long); passLong(it, it) }
-            Type.QUICK, Type.MONTH, Type.TASKS -> tile(i.type).also { it.setOnLongClickListener(long); passLong(it, it) }
+            Type.QUICK, Type.MONTH, Type.TASKS, Type.NOTES -> tile(i.type).also { it.setOnLongClickListener(long); passLong(it, it) }
             Type.WIDGET -> (if (CrashGuard.safeMode) null else widgets.view(i) { v -> lift(v, i, Source.HOME) }?.also { v ->
                 v.visibility = View.VISIBLE
                 v.setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -389,6 +405,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private fun tile(t: Type): View = when (t) {
         Type.QUICK -> QuickTile(this) { fillQuick(it, torchTiles, glass) }
         Type.MONTH -> MonthTile(this, glass).also { months += it }
+        Type.NOTES -> NotesTile(this, glass).also { noteTiles += it }
         else -> TasksTile(this, glass).also { taskTiles += it }
     }
 
@@ -400,13 +417,15 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             Builtin.QUICK -> QuickTile(this) { fillQuick(it, mutableListOf(), glass) }
             Builtin.MONTH -> MonthTile(this, glass)
             Builtin.TASKS -> TasksTile(this, glass)
+            Builtin.NOTES -> NotesTile(this, glass)
         }
         val w = resources.displayMetrics.widthPixels - dp(20)
         val h = dp(if (b.rows == 1) 92 else 96 * b.rows)
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
         v.layout(0, 0, w, h)
-        if (v is TasksTile) {
-            v.fill()
+        if (v is TasksTile || v is NotesTile) {
+            (v as? TasksTile)?.fill()
+            (v as? NotesTile)?.fill()
             v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             v.layout(0, 0, w, h)
         }
@@ -582,6 +601,15 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         drawer.settle(true, search = true)
     }
 
+    /** Mở thẳng thẻ Nhắc việc hay Ghi chú của ngăn ứng dụng. */
+    fun openTab(tab: Int) {
+        if (!drawer.isOpen) drawer.prepare()
+        drawer.show(tab)
+        drawer.settle(true)
+    }
+
+    fun editNote(n: Notebook.Note?) = showOverlay(NoteEditor(this, p, n))
+
     fun pickCity() = chooseCity {
         // Đổi thành phố là thay đổi nhỏ, không cần dựng lại cả màn hình
         signature = Prefs.signature()
@@ -597,6 +625,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
+        if (code == REQ_NOTIFY) {
+            drawer.fillBook()
+            if (res.firstOrNull() == PackageManager.PERMISSION_DENIED) toast(this, "Hiên sẽ không báo được khi tới giờ")
+        }
         if (code != REQ_CALENDAR) return
         feed?.refresh()
         if (res.firstOrNull() == PackageManager.PERMISSION_DENIED && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR)) {
@@ -639,6 +671,8 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             "search" -> openSearch()
             "drawer" -> if (onSwipeUpStart()) drawer.settle(true)
             "dock" -> dock.settle(true)
+            "tasks" -> openTab(Drawer.TASKS)
+            "note" -> editNote(null)
             "feed" -> if (feed != null) workspace.setPage(0, true)
             "lock" -> if (!LockService.lock()) askLock()
             else -> if (what.startsWith("app:")) Apps.launch(null, what.substring(4))
@@ -992,6 +1026,8 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         private const val REQ_CONFIGURE = 12
         private const val REQ_CALENDAR = 13
         private const val REQ_PHOTO = 14
+        const val REQ_NOTIFY = 15
+        const val SHOW_TASKS = "com.hien.launcher.TASKS"
     }
 }
 

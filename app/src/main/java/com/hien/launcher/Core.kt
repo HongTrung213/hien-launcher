@@ -35,6 +35,8 @@ class HienApp : Application() {
         super.onCreate()
         CrashGuard.install(this)
         Prefs.init(this)
+        Reminders.init(this)
+        Notebook.load() // trước mọi màn hình, để không nơi nào hiện hay ghi đè sổ tay còn trống
         Custom.init(this)
         IconCache.init(this)
         Apps.init(this)
@@ -137,7 +139,7 @@ object Prefs {
     val dockRows get() = if (dockExpand) 2 else 1
     val drawerCols get() = int("drawerCols", 4, 3..6)
     val drawerAlpha get() = int("drawerAlpha", 100, 40..100)
-    val drawerList get() = bool("drawerList", false)
+    val drawerList get() = bool("drawerList", true)
     val drawerRecent get() = bool("drawerRecent", true)
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
     val city get() = str("city", "")

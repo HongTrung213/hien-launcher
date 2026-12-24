@@ -262,4 +262,68 @@ class LogicTest {
             assertTrue("chưa tới: $a $v còn $last", last < Math.abs(a) * .002f)
         }
     }
+
+    private fun ms(y: Int, m: Int, d: Int, h: Int = 0, min: Int = 0) = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, d, h, min) }.timeInMillis
+
+    @Test fun `đọc giờ hẹn trong câu`() {
+        val now = ms(2026, 12, 24, 10, 41) // Thứ Năm, 16/11 âm
+        fun ok(s: String, text: String, at: Long, r: Repeat = Repeat.NONE) = Phrase.read(s, now).let {
+            assertEquals(s, text, it.text)
+            assertEquals("$s ra ${java.util.Date(it.at)}", at, it.at)
+            assertEquals(s, r, it.repeat)
+        }
+        ok("họp nhóm 15h mai", "Họp nhóm", ms(2026, 12, 25, 15))
+        ok("hop nhom 15h30 ngay mai", "Hop nhom", ms(2026, 12, 25, 15, 30))
+        ok("Đóng tiền điện lúc 9 giờ sáng mai", "Đóng tiền điện", ms(2026, 12, 25, 9))
+        ok("Đón con 4 rưỡi", "Đón con 4 rưỡi", 0)
+        ok("Đón con 4h rưỡi chiều", "Đón con", ms(2026, 12, 24, 16, 30))
+        ok("Xem phim tối nay", "Xem phim", ms(2026, 12, 24, 20))
+        ok("Xem phim tối nay 9h", "Xem phim", ms(2026, 12, 24, 21))
+        ok("tối nay lúc 9:15 gọi cho Mai", "Gọi cho Mai", ms(2026, 12, 24, 21, 15))
+        ok("Uống thuốc 20 phút nữa", "Uống thuốc", now + 20 * 60_000)
+        ok("Lấy đồ sau 2 tiếng", "Lấy đồ", now + 120 * 60_000)
+        ok("Chạy bộ 5h30", "Chạy bộ", ms(2026, 12, 25, 5, 30))
+        ok("Uống nước 8h mỗi ngày", "Uống nước", ms(2026, 12, 25, 8), Repeat.DAY)
+        ok("Họp 9h thứ hai", "Họp", ms(2026, 12, 28, 9))
+        ok("Họp 9h thứ năm", "Họp", ms(2026, 12, 31, 9))
+        ok("Nộp báo cáo mỗi thứ sáu 16h", "Nộp báo cáo", ms(2026, 12, 25, 16), Repeat.WEEK)
+        ok("Khám răng chủ nhật tuần sau 8h", "Khám răng", ms(2027, 1, 3, 8))
+        ok("Sinh nhật Lan 5/1", "Sinh nhật Lan", ms(2027, 1, 5, 8))
+        ok("Đóng tiền nhà ngày 5 hằng tháng", "Đóng tiền nhà", ms(2027, 1, 5, 8), Repeat.MONTH)
+        // Không có giờ hẹn thì để yên câu
+        for (s in listOf("Gọi cho Mai", "Mua hoa mai", "Tôi 8 tuổi", "Mua sim 5G", "Mua 1/2 kg đường".take(3), "Đọc thư hai người", "Mua 3 quả trứng")) ok(s, s, 0)
+        val ram = Phrase.read("cúng rằm hằng tháng", now)
+        assertEquals("Cúng", ram.text)
+        assertEquals(Repeat.LUNAR_MONTH, ram.repeat)
+        assertEquals(15, Lunar.of(java.util.Calendar.getInstance().apply { timeInMillis = ram.at }).day)
+        val gio = Phrase.read("Giỗ ông 10/3 âm lịch hằng năm", now)
+        assertEquals("Giỗ ông", gio.text)
+        assertEquals(Repeat.LUNAR_YEAR, gio.repeat)
+        assertEquals("10/3", Lunar.of(java.util.Calendar.getInstance().apply { timeInMillis = gio.at }).short)
+    }
+
+    @Test fun `lặp lại không trôi ngày`() {
+        val base = ms(2027, 1, 31, 8)
+        assertEquals(ms(2027, 2, 28, 8), Repeat.MONTH.next(base, base))
+        assertEquals("sau tháng Hai vẫn về ngày 31", ms(2027, 3, 31, 8), Repeat.MONTH.next(base, ms(2027, 2, 28, 8)))
+        assertEquals(ms(2027, 2, 1, 8), Repeat.WORKDAY.next(ms(2027, 1, 29, 8), ms(2027, 1, 29, 8)))
+        assertEquals(ms(2030, 1, 31, 8), Repeat.YEAR.next(base, ms(2029, 6, 1)))
+        assertEquals(ms(2027, 6, 2, 8), Repeat.DAY.next(base, ms(2027, 6, 1, 9)))
+        // Mỗi tháng âm đúng một lần, kể cả tháng thiếu và tháng nhuận
+        var t = ms(2026, 12, 8, 7)
+        while (Lunar.of(java.util.Calendar.getInstance().apply { timeInMillis = t }).day != 30) t += 86_400_000
+        val from = t
+        repeat(24) {
+            val n = Repeat.LUNAR_MONTH.next(from, t)
+            val days = Math.round((n - t) / 86_400_000.0)
+            assertTrue("cách $days ngày", days in 29..30)
+            t = n
+        }
+    }
+
+    @Test fun `tính nhanh`() {
+        for ((s, r) in listOf("1.500.000*8%" to "120.000", "(12+3,5)x2" to "31", "10/4" to "2,5", "200+10%" to "220", "2^10" to "1.024", "1/3" to "0,33333333", "-5+3" to "-2", "0.1+0.2" to "0,3", "100 : 4 =" to "25"))
+            assertEquals(s, r, Sum.of(s))
+        for (s in listOf("123", "zalo", "1/0", "2+", "(1+2", "x", "0909-", "1.2.3+1", "9^999")) assertEquals(s, null, Sum.of(s))
+    }
 }

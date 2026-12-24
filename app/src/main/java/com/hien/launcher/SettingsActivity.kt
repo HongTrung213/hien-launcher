@@ -226,7 +226,7 @@ class SettingsActivity : ComponentActivity() {
                 line(R.drawable.ic_shape, "Biểu tượng", "Hình dạng, kích cỡ, gói biểu tượng, tên") { show("icons") }
                 line(R.drawable.ic_home, "Màn hình chính", "Lưới ${Prefs.cols} × ${Prefs.rows}, trang, hiệu ứng") { show("home") }
                 line(R.drawable.ic_dock, "Dock", DOCKS[dockKind()]) { show("dock") }
-                line(R.drawable.ic_apps, "Ngăn ứng dụng", if (Prefs.drawerList) "Danh sách" else "Lưới ${Prefs.drawerCols} cột") { show("drawer") }
+                line(R.drawable.ic_apps, "Ngăn ứng dụng", if (Prefs.drawerList) "Danh sách ABC" else "Lưới ${Prefs.drawerCols} cột") { show("drawer") }
                 line(R.drawable.ic_gesture, "Cử chỉ và thông báo", "Chạm đúp: ${Gestures.title(Prefs.doubleTap).lowercase(VI)}") { show("gestures") }
                 line(R.drawable.ic_backup, "Sao lưu và thông tin", "Phiên bản ${BuildConfig.VERSION_NAME}") { show("about") }
             }
@@ -313,11 +313,11 @@ class SettingsActivity : ComponentActivity() {
     private fun drawer(col: LinearLayout) {
         val k = Blocks(this, p)
         section(col, "Cách xếp") {
-            addView(k.chips(listOf("Lưới", "Danh sách"), if (Prefs.drawerList) 1 else 0) { Prefs.set("drawerList", it == 1); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(4)))
+            addView(k.chips(listOf("Danh sách ABC", "Lưới"), if (Prefs.drawerList) 0 else 1) { Prefs.set("drawerList", it == 0); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(4)))
             if (!Prefs.drawerList) {
                 addView(k.slider("Số cột", (3..6).toList(), Prefs.drawerCols, { "$it" }) { live("drawerCols", it) })
-                switch(R.drawable.ic_apps, "Hàng mở gần đây", null, "drawerRecent", Prefs.drawerRecent)
             }
+            switch(R.drawable.ic_apps, "Hàng mở gần đây", null, "drawerRecent", Prefs.drawerRecent)
             addView(k.slider("Độ đậm của nền", (60..100 step 5).toList(), Prefs.drawerAlpha, { "$it%" }) { live("drawerAlpha", it) })
             line(R.drawable.ic_hide, "Ứng dụng ẩn", if (Prefs.hidden.isEmpty()) "Chưa ẩn ứng dụng nào" else "Đang ẩn ${Prefs.hidden.size} ứng dụng") { show("hidden") }
         }
@@ -599,6 +599,9 @@ object Backup {
         Custom.import(o.optJSONObject("custom") ?: JSONObject())
         IconPack.forget()
         Apps.reload()
-        Exec.main.post { Notebook.decode(book) }
+        Exec.main.post {
+            Notebook.decode(book)
+            Notebook.save()
+        }
     }
 }

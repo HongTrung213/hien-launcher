@@ -172,6 +172,7 @@ class ScreenTest {
 
     @Test fun `màn hình chính, dock, ngăn ứng dụng, bảng tin`() {
         Prefs.set("dockExpand", true)
+        Prefs.set("drawerList", false)
         start()
         shot("1-man-hinh-chinh")
         assertNotNull(item("Zalo"))
@@ -200,7 +201,7 @@ class ScreenTest {
 
         Notebook.tasks += Notebook.Task("Mua quà Giáng sinh cho mẹ", false)
         Notebook.tasks += Notebook.Task("Đóng tiền điện", true)
-        Notebook.notes += "Mật khẩu wifi quán: hỏi chủ quán"
+        Notebook.notes += Notebook.Note("Mật khẩu wifi quán: hỏi chủ quán")
         swipe(w * .2f, h * .45f, w * .9f, h * .46f)
         a.onApps()
         settle()
@@ -508,6 +509,7 @@ class ScreenTest {
     }
 
     @Test fun `kéo từ ngăn ứng dụng ra màn hình`() {
+        Prefs.set("drawerList", false)
         start()
         val w = a.root.width.toFloat()
         val h = a.root.height.toFloat()
@@ -518,6 +520,119 @@ class ScreenTest {
         assertEquals(n + 1, a.store.items.size)
         assertEquals(0, item("Báo Mới")!!.page)
         assertFalse(find<Workspace>().alpha < 1f)
+    }
+
+    private fun row(t: String) = all(find<Drawer>()).filterIsInstance<TextView>().first { it.isShown && it.text.toString() == t }.let { v -> generateSequence<View>(v) { it.parent as View }.first { it.isClickable } }
+
+    @Test fun `ngăn dạng danh sách theo chữ cái, kéo một dòng ra màn hình`() {
+        start()
+        val w = a.root.width.toFloat()
+        val h = a.root.height.toFloat()
+        swipe(w / 2, h * .45f, w / 2, h * .1f)
+        shot("40-danh-sach")
+        val names = all(find<Drawer>()).filterIsInstance<TextView>().map { it.text.toString() }.filter { t -> Apps.all.any { it.label == t } }.toList()
+        assertTrue("$names", names.size > 6)
+        assertEquals(Apps.visible().map { it.label }.take(names.size), names)
+        val n = a.store.items.size
+        drag(row("Báo Mới"), w / 2, h * .42f)
+        assertEquals(n + 1, a.store.items.size)
+    }
+
+    @Test fun `nhắc việc và ghi chú trong ngăn ứng dụng`() {
+        val now = System.currentTimeMillis()
+        Notebook.load()
+        Notebook.notes.clear()
+        Notebook.tasks.clear()
+        Notebook.tasks += Notebook.Task("Nộp báo cáo tuần", at = now - 3_600_000)
+        Notebook.tasks += Notebook.Task("Cúng rằm", at = now + 5 * 86_400_000L, repeat = Repeat.LUNAR_MONTH)
+        Notebook.tasks += Notebook.Task("Mua quà Giáng sinh cho mẹ")
+        Notebook.tasks += Notebook.Task("Đóng tiền điện", true)
+        Notebook.notes += Notebook.Note("Đi chợ\nRau muống, trứng, cá hồi\nNước mắm\nGiấy bếp", true, 1)
+        Notebook.notes += Notebook.Note("Biển số xe Grab\n59X1 234.56", color = 3)
+        Notebook.notes += Notebook.Note("Ý tưởng quà Tết cho cả nhà")
+        start()
+        val w = a.root.width.toFloat()
+        val h = a.root.height.toFloat()
+        swipe(w / 2, h * .45f, w / 2, h * .1f)
+        tap(row("Nhắc việc 3"))
+        shot("41-nhac-viec")
+        val field = all(find<Drawer>()).filterIsInstance<android.widget.EditText>().last { it.isShown }
+        field.setText("Họp nhóm 15h mai")
+        settle()
+        shot("42-dang-go-viec")
+        assertTrue(all().filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "Sẽ nhắc ngày mai 15:00" })
+        field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+        settle()
+        assertTrue(Notebook.tasks.any { it.text == "Họp nhóm" && it.at > now })
+        val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms
+        assertEquals("chỉ một chuông", 1, alarms.size)
+
+        // Vuốt ngang sang Ghi chú
+        swipe(w * .8f, h * .7f, w * .2f, h * .7f)
+        assertTrue(row("Viết ghi chú").isShown)
+        shot("43-ghi-chu")
+        tap(row("Viết ghi chú"))
+        val e = find<android.widget.EditText> { it.hint.toString().startsWith("Dòng đầu") }
+        e.setText("Wifi nhà\nabc")
+        shot("44-soan-ghi-chu")
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertEquals("Wifi nhà", Notebook.notes.first().title)
+        assertTrue(find<Drawer>().isOpen)
+
+        // Tìm: phép tính, việc, ghi chú
+        tap(row("Ứng dụng"))
+        val search = all(find<Drawer>()).filterIsInstance<android.widget.EditText>().first()
+        search.setText("nhom")
+        settle()
+        shot("45-tim-viec")
+        assertTrue(row("Họp nhóm").isShown)
+        search.setText("1.500.000*8%")
+        settle()
+        assertTrue(row("1.500.000*8% = 120.000").isShown)
+        a.editTask(Notebook.tasks.first { it.text == "Cúng rằm" })
+        settle()
+        shot("46-sua-viec", org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView)
+        org.robolectric.shadows.ShadowDialog.getLatestDialog().dismiss()
+        a.addBuiltin(Builtin.NOTES)
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
+        shot("47-tien-ich-ghi-chu")
+    }
+
+    @Test fun `tới giờ thì báo, nhắc lại và đánh dấu xong từ thông báo`() {
+        Notebook.load()
+        Notebook.tasks.clear()
+        val now = System.currentTimeMillis()
+        val once = Notebook.Task("Uống thuốc", at = now - 1000)
+        val daily = Notebook.Task("Tưới cây", at = now - 1000, repeat = Repeat.DAY)
+        Notebook.tasks += once
+        Notebook.tasks += daily
+        val nm = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        Reminders.handle("ring", 0, now)
+        assertEquals(2, nm.size())
+        assertTrue(daily.at > now)
+        nm.getNotification(once.id).let { assertEquals("Uống thuốc", it.extras.getString("android.title")); assertEquals(2, it.actions.size) }
+        Reminders.handle("ring", 0, now)
+        assertEquals("không báo trùng", 2, nm.size())
+        Reminders.handle("snooze", once.id, now)
+        assertEquals(1, nm.size())
+        assertEquals(now + 600_000, once.ring)
+        Reminders.handle("ring", 0, now + 600_000)
+        assertEquals(2, nm.size())
+        Reminders.handle("done", once.id, now)
+        Reminders.handle("done", daily.id, now)
+        assertTrue(once.done)
+        assertFalse("việc lặp chờ lần sau", daily.done)
+        assertEquals(0, nm.size())
+        // Đọc lại từ đĩa vẫn đủ
+        val s = Notebook.encode()
+        Notebook.decode(s)
+        assertEquals(s, Notebook.encode())
+        assertEquals(Repeat.DAY, Notebook.tasks[1].repeat)
+        Notebook.decode("""{"tasks":[{"t":"Cũ","d":false}],"notes":["Ghi chú bản cũ"]}""")
+        assertEquals("Ghi chú bản cũ", Notebook.notes[0].text)
+        assertEquals(0, Notebook.tasks[0].at)
     }
 
     @Test fun `gỡ ứng dụng thì biểu tượng biến mất, dựng lại màn hình không mất bố cục`() {

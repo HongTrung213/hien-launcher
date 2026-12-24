@@ -15,7 +15,7 @@ private fun Activity.show(title: String, body: View?, p: Palette, build: AlertDi
     val theme = if (p.dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
     val d = AlertDialog.Builder(this, theme).apply {
         setCustomTitle(label(title, 19, p.text, Font.bold(this@show), 3).apply { setPadding(dp(24), dp(24), dp(24), dp(8)) })
-        if (body != null) setView(body)
+        if (body != null) setView(body.apply { setBackgroundColor(p.card) }) // Android 9 tô xám phần giữa hộp
         build()
     }.create()
     d.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(round(p.card, dp(26).toFloat()), dp(20)))
@@ -116,4 +116,134 @@ fun Activity.becomeHome() {
 fun Context.isHome(): Boolean {
     val i = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME)
     return safe("launcher mặc định") { packageManager.resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName } == packageName
+}
+
+/** Tạo hoặc sửa một việc: nội dung, giờ nhắc và kiểu lặp trong cùng một hộp. */
+fun Activity.editTask(t: Notebook.Task?) {
+    val p = Palette(this)
+    var at = t?.at ?: 0L
+    var repeat = t?.repeat ?: Repeat.NONE
+    var touched = false
+    val e = EditText(this).apply {
+        setText(t?.text.orEmpty())
+        setSelection(text.length)
+        hint = "Ví dụ: Họp nhóm 15h mai"
+        setTextColor(p.text)
+        setHintTextColor(p.dim)
+        textSize = 16f
+        typeface = Font.regular(context)
+        background = round(p.field, dp(14).toFloat())
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        maxLines = 4
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+    }
+    val whenText = label("", 15, p.text)
+    val repeatText = label("", 15, p.text)
+    fun line(icon: Int, v: android.widget.TextView, click: () -> Unit) = row {
+        minimumHeight = dp(48)
+        setPadding(dp(12), 0, dp(4), 0)
+        background = ripple(0, dp(14).toFloat(), p.dark)
+        addView(icon(icon, p.accent), lp(dp(22), dp(22), r = dp(14)))
+        addView(v, lp(0, WRAP, 1f))
+        setOnClickListener { click() }
+    }
+    lateinit var clear: View
+    lateinit var repeatLine: View
+    fun paint() {
+        whenText.text = if (at > 0) Time.moment(this, at) else "Chọn giờ nhắc"
+        repeatText.text = repeat.title
+        clear.visibility = if (at > 0) View.VISIBLE else View.INVISIBLE
+        repeatLine.visibility = if (at > 0) View.VISIBLE else View.GONE
+    }
+    fun set(time: Long) {
+        at = time
+        touched = true
+        if (time == 0L) repeat = Repeat.NONE
+        paint()
+    }
+    val box = column {
+        setPadding(dp(24), dp(8), dp(24), dp(4))
+        addView(e, lp(MATCH, WRAP))
+        addView(line(R.drawable.ic_clock, whenText) { pickMoment(at) { set(it) } }.apply {
+            clear = iconButton(R.drawable.ic_close, p.dim, "Bỏ giờ nhắc", p.dark) { set(0) }
+            addView(clear, lp(dp(44), dp(44)))
+        }, lp(MATCH, WRAP, t = dp(8)))
+        repeatLine = line(R.drawable.ic_repeat, repeatText) {
+            choose("Lặp lại", Repeat.entries.map { it.title }, repeat.ordinal) { repeat = Repeat.entries[it]; touched = true; paint() }
+        }
+        addView(repeatLine, lp(MATCH, WRAP))
+        val now = java.util.Calendar.getInstance()
+        fun day(add: Int, hour: Int) = (now.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_YEAR, add)
+            set(java.util.Calendar.HOUR_OF_DAY, hour)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        addView(row {
+            val quick = listOf("1 giờ nữa" to { System.currentTimeMillis() / 60_000 * 60_000 + 3_600_000 },
+                if (now.get(java.util.Calendar.HOUR_OF_DAY) < 20) "Tối nay" to { day(0, 20) } else "Tối mai" to { day(1, 20) },
+                "Sáng mai" to { day(1, 8) })
+            quick.forEachIndexed { i, (name, time) ->
+                addView(pill(name, p) { set(time()) }.apply { setPadding(dp(4), 0, dp(4), 0) }, lp(0, dp(44), 1f, l = if (i == 0) 0 else dp(8)))
+            }
+        }, lp(MATCH, WRAP, t = dp(6)))
+    }
+    paint()
+    val d = show(if (t == null) "Thêm việc" else "Sửa việc", ScrollView(this).apply { addView(box) }, p) {
+        setPositiveButton("Lưu") { _, _ ->
+            val s = e.text.toString().trim()
+            if (s.isEmpty()) return@setPositiveButton
+            // Giờ gõ ngay trong câu cũng được hiểu, trừ khi đã tự chọn giờ
+            if (t == null && !touched) return@setPositiveButton addTask(Phrase.read(s))
+            val task = t ?: Notebook.Task(s).also { Notebook.tasks.add(0, it) }
+            task.text = s
+            if (touched) {
+                task.done = false
+                task.schedule(at, repeat)
+                Reminders.dismiss(task)
+            }
+            Notebook.save()
+            if (at > 0 && touched) Reminders.ask(this@editTask)
+        }
+        setNegativeButton("Hủy", null)
+        if (t != null) setNeutralButton("Xóa") { _, _ ->
+            Reminders.dismiss(t)
+            Notebook.tasks.remove(t)
+            Notebook.save()
+        }
+    }
+    d?.window?.setSoftInputMode(if (t == null) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
+    if (t == null) e.requestFocus()
+}
+
+fun Activity.addTask(f: Phrase.Found) {
+    Notebook.tasks.add(0, Notebook.Task(f.text, false, f.at, f.repeat))
+    Notebook.save()
+    if (f.at > 0) Reminders.ask(this)
+}
+
+/** Chạm vòng tròn trước một việc. */
+fun Activity.tickTask(t: Notebook.Task) {
+    Reminders.dismiss(t)
+    if (t.done) t.done = false else t.finish()
+    Notebook.save()
+    if (!t.done && t.repeat != Repeat.NONE) toast(this, "Lần tới: ${Time.moment(this, t.at)}")
+}
+
+private fun Activity.pickMoment(from: Long, done: (Long) -> Unit) {
+    val dark = Palette(this).dark
+    val theme = if (dark) R.style.PickDark else R.style.PickLight
+    val c = java.util.Calendar.getInstance()
+    if (from > 0) c.timeInMillis = from else c.add(java.util.Calendar.HOUR_OF_DAY, 1)
+    android.app.DatePickerDialog(this, theme, { _, y, m, d ->
+        android.app.TimePickerDialog(this, theme, { _, h, min ->
+            c.set(y, m, d, h, min, 0)
+            c.set(java.util.Calendar.MILLISECOND, 0)
+            if (c.timeInMillis <= System.currentTimeMillis()) toast(this, "Giờ này đã qua, hãy chọn giờ khác") else done(c.timeInMillis)
+        }, c.get(java.util.Calendar.HOUR_OF_DAY), if (from > 0) c.get(java.util.Calendar.MINUTE) else 0, android.text.format.DateFormat.is24HourFormat(this)).show()
+    }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+        datePicker.firstDayOfWeek = java.util.Calendar.MONDAY
+        datePicker.minDate = System.currentTimeMillis() - 1000
+    }.show()
 }

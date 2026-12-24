@@ -13,49 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Calendar
-
-/** Việc cần làm và ghi chú, chỉ nằm trên máy. */
-object Notebook {
-    class Task(var text: String, var done: Boolean)
-    val tasks = mutableListOf<Task>()
-    val notes = mutableListOf<String>()
-    private var loaded = false
-
-    fun load() {
-        if (loaded) return
-        loaded = true
-        safe("đọc sổ tay") { decode(Prefs.sp.getString("notebook", "{}")!!) }
-    }
-
-    fun decode(s: String) {
-        val o = JSONObject(s)
-        tasks.clear()
-        notes.clear()
-        o.optJSONArray("tasks")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).let { tasks += Task(it.getString("t"), it.optBoolean("d")) } }
-        o.optJSONArray("notes")?.let { a -> for (i in 0 until a.length()) notes += a.getString(i) }
-    }
-
-    fun encode(): String = JSONObject()
-        .put("tasks", JSONArray(tasks.map { JSONObject().put("t", it.text).put("d", it.done) }))
-        .put("notes", JSONArray(notes)).toString()
-
-    /** Bảng tin và tiện ích cùng hiện một danh sách, nên sửa ở đâu thì nơi kia cũng phải vẽ lại. */
-    var changed: () -> Unit = {}
-
-    fun save() {
-        Prefs.set("notebook", encode())
-        changed()
-    }
-}
-
-fun android.app.Activity.editTask(t: Notebook.Task?) = ask(if (t == null) "Thêm việc" else "Sửa việc", t?.text.orEmpty(), "Việc cần làm", false,
-    if (t == null) null else { -> Notebook.tasks.remove(t); Notebook.save() }) { s ->
-    if (t == null) Notebook.tasks.add(0, Notebook.Task(s, false)) else t.text = s
-    Notebook.save()
-}
 
 /** Bảng tin bên trái màn hình chính: lời chào, ứng dụng hay dùng, lịch, việc cần làm, ghi chú. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
@@ -85,7 +43,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
             host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
         }, events))
         box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { host.editTask(null) }, tasks))
-        box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { editNote(-1) }, notes))
+        box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { host.editNote(null) }, notes))
         addView(box)
     }
 
@@ -205,35 +163,16 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
     fun fillTasks() {
         tasks.removeAllViews()
         if (Notebook.tasks.isEmpty()) tasks.addView(hint("Chưa có việc nào. Chạm dấu cộng để thêm."))
-        for (t in Notebook.tasks.sortedBy { it.done }) tasks.addView(host.row {
-            addView(host.iconButton(if (t.done) R.drawable.ic_done else R.drawable.ic_circle, if (t.done) p.accent else p.dim,
-                if (t.done) "Đánh dấu chưa xong: ${t.text}" else "Đánh dấu đã xong: ${t.text}", p.dark) {
-                t.done = !t.done
-                Notebook.save()
-            }, lp(dp(48), dp(48), l = -dp(12)))
-            addView(host.label(t.text, 15, if (t.done) p.dim else p.text, lines = 3).apply {
-                if (t.done) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
-                minHeight = dp(48)
-                gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { host.editTask(t) }
-            }, lp(0, WRAP, 1f))
-        })
+        for (t in Notebook.sortedTasks()) tasks.addView(host.taskRow(t, p).apply { setPadding(0, 0, 0, 0) }, lp(MATCH, WRAP, l = -dp(12)))
         if (Notebook.tasks.any { it.done }) tasks.addView(host.pill("Xóa việc đã xong", p) {
             Notebook.tasks.removeAll { it.done }
             Notebook.save()
         }, lp(WRAP, dp(44), t = dp(4)))
     }
 
-    private fun fillNotes() {
+    fun fillNotes() {
         notes.removeAllViews()
         if (Notebook.notes.isEmpty()) notes.addView(hint("Chưa có ghi chú nào. Chạm dấu cộng để viết."))
-        Notebook.notes.forEachIndexed { i, n -> notes.addView(line(n) { editNote(i) }) }
-    }
-
-    private fun editNote(i: Int) = host.ask(if (i < 0) "Ghi chú mới" else "Sửa ghi chú", Notebook.notes.getOrNull(i).orEmpty(), "Nội dung", true,
-        if (i < 0) null else { -> Notebook.notes.removeAt(i); Notebook.save(); fillNotes() }) { s ->
-        if (i < 0) Notebook.notes.add(0, s) else Notebook.notes[i] = s
-        Notebook.save()
-        fillNotes()
+        for (n in Notebook.sortedNotes().take(5)) notes.addView(line(n.title, n.body.lineSequence().firstOrNull { it.isNotBlank() }) { host.editNote(n) })
     }
 }
