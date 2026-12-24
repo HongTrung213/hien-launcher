@@ -635,6 +635,88 @@ class ScreenTest {
         assertEquals(0, Notebook.tasks[0].at)
     }
 
+    @Test fun `thời tiết, đếm ngược, danh sách đánh dấu, hình nền mỗi ngày`() {
+        val hours = (0 until 30).joinToString { "\"2026-12-${24 + it / 24}T%02d:00\"".format(it % 24) }
+        val temps = (0 until 30).joinToString { "${18 + (6 * Math.sin((it - 8) / 24.0 * 6.28)).toInt()}" }
+        Prefs.set("weather", org.json.JSONObject().put("city", "Hà Nội").put("at", System.currentTimeMillis()).put("body",
+            """{"current":{"time":"2026-12-24T06:30","temperature_2m":18.2,"weather_code":2,"is_day":1,"apparent_temperature":17,"relative_humidity_2m":78,"wind_speed_10m":11},
+            "hourly":{"time":[$hours],"temperature_2m":[$temps],"weather_code":[${(0 until 30).joinToString { if (it in 12..16) "61" else if (it > 20) "0" else "2" }}],"precipitation_probability":[${(0 until 30).joinToString { if (it in 12..16) "65" else "5" }}],"is_day":[${(0 until 30).joinToString { if (it % 24 in 6..17) "1" else "0" }}]},
+            "daily":{"weather_code":[61,2,0,3,95,63,1],"temperature_2m_max":[24,22,23,21,19,18,20],"temperature_2m_min":[15,14,13,15,14,12,11],"precipitation_probability_max":[65,10,0,20,80,75,5]}}""").toString())
+        Weather::class.java.getDeclaredField("forCity").apply { isAccessible = true; set(null, "") }
+        start()
+        assertEquals(7, Weather.now!!.days.size)
+        a.openWeather()
+        settle()
+        shot("50-thoi-tiet")
+        assertTrue(all().filterIsInstance<TextView>().any { it.text.toString() == "Mưa từ khoảng 12 giờ, nhớ mang ô." })
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
+
+        a.addBuiltin(Builtin.COUNT)
+        settle()
+        val d = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        val tet = all(d.window!!.decorView).filterIsInstance<TextView>().first { it.text.toString() == "Tết Nguyên đán" }
+        (tet.parent as View).performClick()
+        settle()
+        assertEquals("am:1-1", a.store.items.first { it.type == Type.COUNT }.key)
+        shot("51-dem-nguoc")
+
+        val n = Notebook.Note("Đi chợ")
+        a.editNote(n)
+        settle()
+        val e = find<android.widget.EditText> { it.hint?.toString()?.startsWith("Dòng đầu") == true }
+        e.setSelection(e.length())
+        e.append("\n")
+        all().last { it.isShown && it.contentDescription == "Danh sách đánh dấu" }.performClick()
+        e.append("Trứng")
+        e.append("\n")
+        e.append("Rau muống")
+        assertEquals("Đi chợ\n☐ Trứng\n☐ Rau muống", e.text.toString())
+        settle()
+        val at = pos(e)
+        val y = at[1] + e.totalPaddingTop + e.layout.getLineTop(1) + e.lineHeight / 2f
+        touch(0, at[0] + e.totalPaddingLeft + 20f, y)
+        touch(1, at[0] + e.totalPaddingLeft + 20f, y)
+        settle()
+        assertEquals("Đi chợ\n☑ Trứng\n☐ Rau muống", e.text.toString())
+        shot("52-danh-sach-danh-dau")
+        e.append("\n")
+        e.append("\n")
+        assertEquals("xuống dòng ở ô trống thì hết danh sách", "Đi chợ\n☑ Trứng\n☐ Rau muống\n", e.text.toString())
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertTrue(n in Notebook.notes)
+
+        // Hình nền: ảnh ngang cũng được cắt đúng khổ màn hình
+        val f = File(app.cacheDir, "a.png")
+        f.outputStream().use { o -> Bitmap.createBitmap(900, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.PNG, 90, o) }
+        assertEquals(1, DailyWall.add(listOf(android.net.Uri.fromFile(f), android.net.Uri.fromFile(File(app.cacheDir, "khong-co")))))
+        val w = android.graphics.BitmapFactory.decodeFile(DailyWall.photos()[0].path)
+        assertTrue("${w.width}x${w.height}", w.height > w.width)
+        assertTrue("phủ kín, không viền đen", android.graphics.Color.red(w.getPixel(2, 2)) in 40..62)
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v = s.get().window.decorView
+        var x: View = all(v).filterIsInstance<TextView>().first { it.text.toString() == "Hình nền" }
+        while (!x.isClickable) x = x.parent as View
+        x.performClick()
+        settle()
+        shot("53-hinh-nen", v)
+        // Chọn hai ảnh một lúc trong trình chọn tệp
+        x = all(v).filterIsInstance<TextView>().first { it.text.toString() == "Thêm ảnh" }
+        while (!x.isClickable) x = x.parent as View
+        x.performClick()
+        val sh = org.robolectric.Shadows.shadowOf(s.get())
+        val pick = sh.nextStartedActivityForResult.intent
+        assertTrue(pick.getBooleanExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, false))
+        val clip = android.content.ClipData.newRawUri("", android.net.Uri.fromFile(f))
+        clip.addItem(android.content.ClipData.Item(android.net.Uri.fromFile(f)))
+        sh.receiveResult(pick, android.app.Activity.RESULT_OK, android.content.Intent().apply { clipData = clip })
+        for (i in 1..50) { if (DailyWall.photos().size == 3) break; Thread.sleep(50); settle() }
+        assertEquals(3, DailyWall.photos().size)
+        DailyWall.clear()
+    }
+
     @Test fun `gỡ ứng dụng thì biểu tượng biến mất, dựng lại màn hình không mất bố cục`() {
         start()
         val before = a.store.items.size

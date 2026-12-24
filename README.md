@@ -6,7 +6,7 @@ Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với ngườ
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.4.0, khoảng 560 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.5.0, khoảng 580 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -21,12 +21,14 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 - **Báo thông báo**: chấm đỏ hoặc số trên biểu tượng.
 - **Cử chỉ**: tự chọn việc làm khi chạm đúp hay vuốt xuống, như khóa màn hình, viết ghi chú hoặc mở một ứng dụng.
 - **Dock**: một hàng ứng dụng gọn. Muốn có nền, hoặc hai nấc kèm nút nhanh, thì chọn trong Cài đặt Hiên.
-- **Tiện ích của Hiên**: nút truy cập nhanh (đèn pin, mạng, Bluetooth, âm lượng, độ sáng), lịch tháng có âm lịch, việc cần làm, ghi chú.
+- **Tiện ích của Hiên**: nút truy cập nhanh (đèn pin, mạng, Bluetooth, âm lượng, độ sáng), lịch tháng có âm lịch, việc cần làm, ghi chú, đếm ngược tới Tết, sinh nhật hay ngày giỗ (dương lịch hoặc âm lịch).
+- **Thời tiết**: chạm vào thời tiết để xem từng giờ trong một ngày tới và bảy ngày.
+- **Hình nền mỗi ngày**: chọn tối đa 30 ảnh, Hiên đổi lần lượt mỗi ngày một ảnh.
 - **Ngăn ứng dụng**: danh sách xếp theo ABC (hoặc lưới), hàng mở gần đây, ẩn ứng dụng. Vuốt ngang để sang Nhắc việc và Ghi chú.
-- **Tìm kiếm**: ứng dụng, việc và ghi chú, không cần gõ dấu ("may anh" ra "Máy ảnh"). Gõ phép tính như `1.500.000*8%` là ra kết quả.
+- **Tìm kiếm**: ứng dụng, danh bạ, việc, ghi chú và mục cài đặt của máy, không cần gõ dấu ("may anh" ra "Máy ảnh"). Gõ số điện thoại để gọi. Gõ phép tính như `1.500.000*8%` là ra kết quả.
 - **Nhắc việc**: gõ cả giờ trong câu như "họp 15h mai", "nộp báo cáo mỗi thứ sáu 16h" hay "cúng rằm hằng tháng", Hiên tự đặt giờ báo. Lặp được theo dương lịch và âm lịch.
-- **Ghi chú**: lưu ngay khi gõ, ghim, đổi màu, chia sẻ.
-- **Bảng tin**: ứng dụng hay dùng, lịch, việc cần làm, ghi chú.
+- **Ghi chú**: lưu ngay khi gõ, ghim, đổi màu, chia sẻ. Có danh sách đánh dấu để đi chợ hay soạn đồ.
+- **Bảng tin**: ứng dụng hay dùng, lịch, việc cần làm, ghi chú, thời gian dùng máy.
 - **Cài đặt trực quan**: hình xem trước nằm ngay trên hình nền thật và đổi theo từng lựa chọn, lưới truy cập nhanh và dải thêm tiện ích.
 - **Tùy chỉnh**: sáng/tối, màu nhấn lấy theo hình nền hoặc sáu màu có sẵn, hình dạng và cỡ biểu tượng, cỡ chữ, số cột và hàng, độ đậm của dock, ẩn thanh trạng thái, khóa bố cục, sao lưu ra tệp.
 
@@ -38,13 +40,16 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 
 ## Quyền
 
-Trên Android 13 trở lên, máy có thể chặn hai quyền Truy cập thông báo và Hỗ trợ tiếp cận với ứng dụng cài từ tệp. Khi đó mở Cài đặt máy, mục Ứng dụng, Hiên, chạm dấu ba chấm rồi chọn "Cho phép cài đặt bị hạn chế".
+Trên Android 13 trở lên, máy có thể chặn các quyền Truy cập thông báo, Truy cập dữ liệu sử dụng và Hỗ trợ tiếp cận với ứng dụng cài từ tệp. Khi đó mở Cài đặt máy, mục Ứng dụng, Hiên, chạm dấu ba chấm rồi chọn "Cho phép cài đặt bị hạn chế".
 
 | Quyền | Để làm gì |
 | --- | --- |
 | Xem danh sách ứng dụng | Hiện và mở ứng dụng |
 | Mạng | Tải thời tiết, chỉ khi bạn đã chọn thành phố |
 | Lịch | Thẻ Lịch trong bảng tin, chỉ hỏi khi bạn bật |
+| Danh bạ | Tìm người trong ô tìm kiếm, chỉ hỏi khi bạn bật. Danh bạ không rời khỏi máy |
+| Truy cập dữ liệu sử dụng | Thẻ Thời gian dùng máy, chỉ khi bạn bật. Tính ngay trên máy |
+| Đặt hình nền | Hình nền mỗi ngày |
 | Thông báo, báo thức đúng giờ, chạy khi mở máy | Nhắc việc. Quyền thông báo chỉ hỏi khi bạn đặt giờ đầu tiên |
 | Mở bảng thông báo | Cử chỉ vuốt xuống |
 | Truy cập thông báo | Chấm báo trên biểu tượng, chỉ khi bạn bật. Hiên chỉ đếm số thông báo, không lưu nội dung |

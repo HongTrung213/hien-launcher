@@ -28,6 +28,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         /** [mark] là chữ cái đứng đầu mục, chỉ hiện ở ứng dụng đầu tiên của mục. */
         class App(val app: AppInfo, val small: Boolean, val mark: String = "") : Row()
         class Task(val task: Notebook.Task) : Row()
+        class Person(val who: Finder.Person) : Row()
         class Action(val text: String, val icon: Int, val run: () -> Unit) : Row()
     }
 
@@ -85,7 +86,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         }
         field.apply {
             background = null
-            hint = "Tìm ứng dụng, việc, ghi chú"
+            hint = "Tìm ứng dụng, người, ghi chú"
             setHintTextColor(p.dim)
             setTextColor(p.text)
             textSize = 16f
@@ -217,6 +218,13 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 val s = if (q.isEmpty()) -1 else VietText.score(a.plain, q)
                 if (s < 0 || (a.key in hidden && s != 0)) null else a to s
             }.sortedBy { it.second }.mapTo(rows) { Row.App(it.first, !Prefs.drawerList) }
+            if (q.length > 1) {
+                Finder.load(host) { if (field.text.isNotEmpty()) refresh() }
+                Finder.find(q).mapTo(rows) { Row.Person(it) }
+                Finder.places(q).mapTo(rows) { s -> Row.Action("Cài đặt máy: ${s.name}", R.drawable.ic_settings) { host.open(Intent(s.action), "Máy này không có trang ${s.name}") } }
+            }
+            val digits = raw.filter { it.isDigit() }
+            if (digits.length in 8..15 && raw.all { it.isDigit() || it in "+ .-()" }) rows += Row.Action("Gọi $raw", R.drawable.ic_phone) { Finder.dial(host, raw) }
             if (rows.isEmpty()) rows += Row.Head("Không có ứng dụng nào tên “$raw”")
             if (q.length > 1) {
                 Notebook.sortedTasks().filter { q in VietText.plain(it.text) }.take(4).mapTo(rows) { Row.Task(it) }
@@ -228,6 +236,10 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 show(TASKS)
                 keyboard(false)
                 host.addTask(f)
+            }
+            if (q.length > 1 && !Finder.allowed(host) && !Prefs.sp.getBoolean("noContacts", false)) rows += Row.Action("Tìm cả trong danh bạ", R.drawable.ic_contact) {
+                Prefs.set("noContacts", true) // chỉ mời một lần; đổi ý thì bật trong Cài đặt Hiên
+                host.requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), LauncherActivity.REQ_CONTACTS)
             }
             rows += Row.Action("Tìm “$raw” trên web", R.drawable.ic_web) { host.webSearch(raw) }
             rows += Row.Action("Tìm “$raw” trong CH Play", R.drawable.ic_store) {
@@ -242,14 +254,17 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         post { markLetter() }
     }
 
+    fun contactsReady() { if (field.text.isNotEmpty()) refresh() }
+
     fun refreshBadges() {
         for (i in 0 until list.childCount) list.getChildAt(i).let { v -> if (v is BubbleView) v.refreshBadge() else if (v is AppRow) v.badge() }
     }
 
     private fun runFirst() {
-        when (val r = rows.firstOrNull { it is Row.App || it is Row.Action }) {
+        when (val r = rows.firstOrNull { it is Row.App || it is Row.Action || it is Row.Person }) {
             is Row.App -> Apps.launch(null, r.app.key)
             is Row.Action -> r.run()
+            is Row.Person -> Finder.dial(host, r.who.number)
             else -> {}
         }
     }
@@ -267,7 +282,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = rows.size
-        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Task -> 5 }
+        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Task -> 5; is Row.Person -> 6 }
 
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val v: View = when {
@@ -281,6 +296,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     layoutParams = RecyclerView.LayoutParams(MATCH, dp(16))
                 }
                 type == 4 -> AppRow()
+                type == 6 -> PersonRow()
                 type == 5 -> FrameLayout(host).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP) }
                 type == 1 -> BubbleView(host).apply {
                     style(p.text, false, IconCache.sizeFor(cols), true)
@@ -312,6 +328,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     addView(host.taskRow(r.task, p))
                 }
                 is Row.Line -> {}
+                is Row.Person -> (v as PersonRow).bind(r.who)
                 is Row.Action -> {
                     val g = v as ViewGroup
                     val img = g.getChildAt(0) as android.widget.ImageView
@@ -364,6 +381,40 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             val n = if (Prefs.badges == "none") 0 else Badges.of(Item(Type.APP, a.key))
             count.visibility = if (n > 0) VISIBLE else GONE
             if (n > 0) count.text = if (n > 99) "99+" else "$n"
+        }
+    }
+
+    /** Một người trong danh bạ: chạm để gọi, nút bên phải để nhắn tin. */
+    private inner class PersonRow : LinearLayout(host) {
+        private val face = host.label("", 17, p.accent, Font.bold(host)).apply {
+            gravity = Gravity.CENTER
+            background = round(p.soft, dp(21).toFloat())
+        }
+        private val name = host.label("", 16, p.text)
+        private val number = host.label("", 13, p.dim)
+        private var who: Finder.Person? = null
+
+        init {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(4), 0)
+            background = host.ripple(0, dp(18).toFloat(), p.dark)
+            layoutParams = RecyclerView.LayoutParams(MATCH, dp(60))
+            addView(face, lp(dp(42), dp(42), r = dp(14)))
+            addView(host.column {
+                addView(name)
+                addView(number, lp(WRAP, WRAP, t = dp(3)))
+            }, lp(0, WRAP, 1f))
+            addView(host.iconButton(R.drawable.ic_sms, p.accent, "Nhắn tin", p.dark) { who?.let { Finder.text(host, it.number) } }, lp(dp(48), dp(48)))
+            addView(host.iconButton(R.drawable.ic_phone, p.accent, "Gọi", p.dark) { who?.let { Finder.dial(host, it.number) } }, lp(dp(48), dp(48)))
+            setOnClickListener { who?.let { Finder.dial(host, it.number) } }
+        }
+
+        fun bind(w: Finder.Person) {
+            who = w
+            // Người Việt gọi nhau bằng tên, tức từ cuối cùng
+            face.text = w.name.trim().substringAfterLast(' ').take(1).uppercase(VI)
+            name.text = w.name
+            number.text = w.number
         }
     }
 

@@ -105,10 +105,14 @@ fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang ti
     open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
 }
 
+fun Activity.askUsage() = confirm("Cho Hiên xem thời gian dùng máy", "Ở trang tiếp theo, chọn Hiên rồi bật lên. Số liệu được tính ngay trên máy và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {
+    open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS), "Máy không có trang cài đặt này")
+}
+
 /** Những việc gán được cho cử chỉ. */
 object Gestures {
     val ACTIONS = listOf("none" to "Không làm gì", "lock" to "Khóa màn hình", "notifications" to "Mở thông báo", "quick" to "Mở cài đặt nhanh",
-        "search" to "Mở tìm kiếm", "drawer" to "Mở ngăn ứng dụng", "dock" to "Mở rộng dock", "feed" to "Mở bảng tin", "tasks" to "Mở nhắc việc", "note" to "Viết ghi chú mới", "app" to "Mở một ứng dụng…")
+        "search" to "Mở tìm kiếm", "drawer" to "Mở ngăn ứng dụng", "dock" to "Mở rộng dock", "feed" to "Mở bảng tin", "tasks" to "Mở nhắc việc", "note" to "Viết ghi chú mới", "weather" to "Xem thời tiết", "wall" to "Đổi hình nền kế tiếp", "app" to "Mở một ứng dụng…")
 
     fun title(value: String) = if (value.startsWith("app:")) "Mở ${Apps.get(value.substring(4))?.label ?: "ứng dụng đã gỡ"}" else ACTIONS.find { it.first == value }?.second ?: "Không làm gì"
 }

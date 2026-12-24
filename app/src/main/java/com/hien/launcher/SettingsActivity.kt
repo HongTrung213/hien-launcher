@@ -136,6 +136,7 @@ class SettingsActivity : ComponentActivity() {
             "" -> start()
             "icons" -> sub("Biểu tượng", true, ::icons)
             "home" -> sub("Màn hình chính", true, ::home)
+            "wall" -> sub("Hình nền", true, ::wall)
             "dock" -> sub("Dock", true, ::dockPage)
             "drawer" -> sub("Ngăn ứng dụng", false, ::drawer)
             "gestures" -> sub("Cử chỉ và thông báo", false, ::gestures)
@@ -201,7 +202,7 @@ class SettingsActivity : ComponentActivity() {
 
             title(col, "Truy cập nhanh")
             col.addView(k.tiles(listOf(
-                Blocks.Tile(R.drawable.ic_wallpaper, "Hình nền") { open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Chọn hình nền")) },
+                Blocks.Tile(R.drawable.ic_wallpaper, "Hình nền") { show("wall") },
                 Blocks.Tile(R.drawable.ic_add_page, "Quản lý trang") { ask("pages") },
                 Blocks.Tile(R.drawable.ic_pack, "Gói biểu tượng") { choosePack() },
                 Blocks.Tile(R.drawable.ic_sunny, Prefs.city.ifEmpty { "Thời tiết" }) { chooseCity { main() } },
@@ -278,6 +279,7 @@ class SettingsActivity : ComponentActivity() {
             addView(k.slider("Số cột", (3..7).toList(), Prefs.cols, { "$it" }) { live("cols", it) })
             addView(k.slider("Số hàng", (4..9).toList(), Prefs.rows, { "$it" }) { live("rows", it) })
         }
+        section(col, "Hình nền") { line(R.drawable.ic_wallpaper, "Hình nền", if (Prefs.wallDaily) "Mỗi ngày một ảnh" else "Chọn ảnh, tự đổi mỗi ngày") { show("wall") } }
         section(col, "Hiệu ứng chuyển trang") {
             val all = listOf("none" to "Trượt", "fade" to "Mờ dần", "zoom" to "Thu nhỏ", "cube" to "Xoay khối")
             addView(k.chips(all.map { it.second }, all.indexOfFirst { it.first == Prefs.effect }) { Prefs.set("effect", all[it].first); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(10)))
@@ -290,6 +292,31 @@ class SettingsActivity : ComponentActivity() {
             switch(R.drawable.ic_opacity, "Thanh trạng thái", "Tắt để ẩn giờ và pin ở mép trên", "statusBar", Prefs.statusBar)
             switch(R.drawable.ic_lock, "Khóa bố cục", "Tránh lỡ tay dời hay xóa biểu tượng", "locked", Prefs.locked)
         }
+    }
+
+    private fun wall(col: LinearLayout) {
+        val n = DailyWall.photos().size
+        section(col, "Mỗi ngày một ảnh") {
+            line(R.drawable.ic_photos, if (n == 0) "Chọn ảnh" else "Thêm ảnh", if (n == 0) "Chọn nhiều ảnh cùng lúc, tối đa ${DailyWall.MAX}" else "Đã có $n ảnh, tối đa ${DailyWall.MAX}") {
+                launchFor(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 3)
+            }
+            if (n > 0) {
+                switch(R.drawable.ic_calendar, "Tự đổi mỗi ngày", "Đổi lần đầu bạn mở máy trong ngày, chỉ ở màn hình chính", "wallDaily", Prefs.wallDaily)
+                line(R.drawable.ic_shuffle, "Đổi sang ảnh kế tiếp", "Cũng gán được cho cử chỉ chạm đúp hay vuốt xuống") { DailyWall.next { ok -> if (!ok) toast(this@SettingsActivity, "Không đổi được hình nền") } }
+                line(R.drawable.ic_delete, "Bỏ hết ảnh", "Chỉ xóa bản sao trong Hiên, ảnh gốc giữ nguyên") {
+                    confirm("Bỏ $n ảnh khỏi Hiên?", "Ảnh gốc trong máy không bị xóa. Hình nền đang dùng giữ nguyên.", "Bỏ hết") { DailyWall.clear(); main() }
+                }
+            }
+        }
+        section(col, "Một ảnh cố định") {
+            line(R.drawable.ic_wallpaper, "Chọn từ ứng dụng khác", "Thư viện ảnh, hình nền của máy, hình nền động") { open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Chọn hình nền")) }
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        Finder.forget()
+        if (screen == "drawer") main()
     }
 
     private fun dockKind() = if (Prefs.dockExpand) 2 else if (Prefs.dockAlpha > 0) 1 else 0
@@ -319,6 +346,13 @@ class SettingsActivity : ComponentActivity() {
             }
             switch(R.drawable.ic_apps, "Hàng mở gần đây", null, "drawerRecent", Prefs.drawerRecent)
             addView(k.slider("Độ đậm của nền", (60..100 step 5).toList(), Prefs.drawerAlpha, { "$it%" }) { live("drawerAlpha", it) })
+            if (!Finder.allowed(this@SettingsActivity)) line(R.drawable.ic_contact, "Tìm trong danh bạ", "Gõ tên người ở ô tìm kiếm để gọi hoặc nhắn tin") {
+                if (Prefs.sp.getBoolean("noContacts", false) && Prefs.sp.getBoolean("askedContacts", false) && !shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CONTACTS))
+                    open(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+                else requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 4)
+                Prefs.set("askedContacts", true)
+                Prefs.set("noContacts", true)
+            }
             line(R.drawable.ic_hide, "Ứng dụng ẩn", if (Prefs.hidden.isEmpty()) "Chưa ẩn ứng dụng nào" else "Đang ẩn ${Prefs.hidden.size} ứng dụng") { show("hidden") }
         }
     }
@@ -529,8 +563,21 @@ class SettingsActivity : ComponentActivity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(code, result, data)
-        val uri = data?.data ?: return
-        if (result != Activity.RESULT_OK) return
+        if (result != Activity.RESULT_OK || data == null) return
+        if (code == 3) {
+            val all = data.clipData?.let { c -> (0 until c.itemCount).mapNotNull { c.getItemAt(it).uri } } ?: listOfNotNull(data.data)
+            toast(this, "Đang chép ${all.size} ảnh")
+            return Exec.io.execute {
+                val first = DailyWall.photos().isEmpty()
+                val n = DailyWall.add(all)
+                Exec.main.post {
+                    if (n > 0 && first) { Prefs.set("wallDaily", true); DailyWall.next {} }
+                    toast(this, if (n == all.size) "Đã thêm $n ảnh" else "Đã thêm $n trong ${all.size} ảnh")
+                    if (!isDestroyed && screen == "wall") main()
+                }
+            }
+        }
+        val uri = data.data ?: return
         if (code == 1) export(uri)
         if (code == 2) confirm("Khôi phục từ tệp này?", "Bố cục, cài đặt, việc cần làm và ghi chú hiện tại sẽ bị thay thế.", "Khôi phục") { import(uri) }
     }

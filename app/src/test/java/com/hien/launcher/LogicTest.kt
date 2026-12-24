@@ -326,4 +326,61 @@ class LogicTest {
             assertEquals(s, r, Sum.of(s))
         for (s in listOf("123", "zalo", "1/0", "2+", "(1+2", "x", "0909-", "1.2.3+1", "9^999")) assertEquals(s, null, Sum.of(s))
     }
+
+    private fun day(y: Int, m: Int, d: Int, h: Int = 9) = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, d, h, 0) }
+
+    @Test fun `đếm ngược theo dương lịch và âm lịch`() {
+        val now = day(2026, 12, 24)
+        val tet = Countdown.next("am:1-1", now)!!
+        assertEquals("mùng 1 Tết Đinh Mùi", listOf(2027, 2, 6), listOf(tet.get(1), tet.get(2) + 1, tet.get(5)))
+        assertEquals(44, Countdown.days(tet, now))
+        assertEquals(1, Countdown.days(Countdown.next("nam:25-12", now)!!, now))
+        assertEquals("đúng ngày", 0, Countdown.days(Countdown.next("nam:24-12", now)!!, now))
+        assertEquals(364, Countdown.days(Countdown.next("nam:23-12", now)!!, now))
+        assertEquals(-4, Countdown.days(Countdown.next("ngay:2026-12-20", now)!!, now))
+        assertEquals("29/2 chờ năm nhuận", 2028, Countdown.next("nam:29-2", now)!!.get(1))
+        for (k in listOf("", "am:", "ngay:1-2", "x:1-1")) assertNull(k, Countdown.next(k, now))
+        for (p in Countdown.PRESETS) assertTrue(p.name, Countdown.days(Countdown.next(p.key, now)!!, now) in 0..385)
+    }
+
+    @Test fun `dự báo từng giờ bắt đầu từ giờ hiện tại`() {
+        val w = Weather.parse(FORECAST)
+        assertEquals(listOf(22, 23, 0, 1), w.hours.map { it.hour })
+        assertEquals(listOf(5, 20, 70, 80), w.hours.map { it.rain })
+        assertEquals(2, w.days.size)
+        assertEquals(19, w.feels)
+        assertEquals("Mưa từ khoảng 0 giờ, nhớ mang ô.", Weather.advice(w))
+    }
+
+    @Test fun `thời gian dùng máy không tính trùng và không tính lúc tắt màn hình`() {
+        fun m(p: String, t: Int, at: Long) = ScreenTime.Mark(p, t, at * 60_000)
+        val d = ScreenTime.sum(listOf(m("zalo", 1, 0), m("zalo", 2, 10), m("fb", 1, 10), m("zalo", 1, 20), m("fb", 2, 21), m("", 16, 25), m("home", 1, 40), m("fb", 1, 50)), 5 * 60_000, 60 * 60_000, setOf("home"))
+        assertEquals(mapOf("zalo" to 10L, "fb" to 20L), d.apps.associate { it.first to it.second / 60_000 })
+        assertEquals("fb", d.apps[0].first)
+        assertEquals("2 giờ 5 phút", ScreenTime.say(125 * 60_000))
+        assertEquals("45 phút", ScreenTime.say(45 * 60_000))
+    }
+
+    @Test fun `tìm người và mục cài đặt không cần gõ dấu`() {
+        val list = listOf(Finder.Person("Nguyễn Thị Hương", "0909 123 456"), Finder.Person("Hưng sửa xe", "+84 912 000 111"), Finder.Person("Mẹ", "0987654321"))
+        assertEquals(listOf("Nguyễn Thị Hương"), Finder.match(list, "huong").map { it.name })
+        assertEquals(listOf("Nguyễn Thị Hương"), Finder.match(list, "0909").map { it.name })
+        assertEquals(listOf("Hưng sửa xe"), Finder.match(list, "hung").map { it.name })
+        assertEquals("Pin", Finder.places("pin").first().name)
+        assertEquals("Bảo mật", Finder.places("van tay").first().name)
+        assertTrue(Finder.places("zalo").isEmpty())
+    }
+
+    @Test fun `dấu đầu dòng trong ghi chú`() {
+        val s = "Đi chợ\n☐ Trứng\n☑ Sữa"
+        assertEquals(0 to "", Checks.at(s, 0))
+        assertEquals(7 to Checks.OPEN, Checks.at(s, 7))
+        assertEquals(7 to Checks.OPEN, Checks.at(s, 12))
+        assertEquals(15 to Checks.DONE, Checks.at(s, s.length))
+        assertEquals("Trứng", Notebook.Note("☐ Trứng").title)
+    }
 }
+
+const val FORECAST = """{"current":{"time":"2026-12-24T22:30","temperature_2m":18.2,"weather_code":2,"is_day":0,"apparent_temperature":19.1,"relative_humidity_2m":71,"wind_speed_10m":11.6},
+"hourly":{"time":["2026-12-24T21:00","2026-12-24T22:00","2026-12-24T23:00","2026-12-25T00:00","2026-12-25T01:00"],"temperature_2m":[19,18.2,17.9,17,16.8],"weather_code":[2,2,3,61,63],"precipitation_probability":[0,5,20,70,80],"is_day":[0,0,0,0,0]},
+"daily":{"time":["2026-12-24","2026-12-25"],"weather_code":[2,63],"temperature_2m_max":[21.4,19],"temperature_2m_min":[15.5,14.2],"precipitation_probability_max":[20,85]}}"""

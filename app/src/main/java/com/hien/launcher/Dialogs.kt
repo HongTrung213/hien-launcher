@@ -231,6 +231,15 @@ fun Activity.tickTask(t: Notebook.Task) {
     if (!t.done && t.repeat != Repeat.NONE) toast(this, "Lần tới: ${Time.moment(this, t.at)}")
 }
 
+/** Chọn một ngày, kể cả ngày đã qua. */
+fun Activity.pickDate(done: (java.util.Calendar) -> Unit) {
+    val c = java.util.Calendar.getInstance()
+    android.app.DatePickerDialog(this, if (Palette(this).dark) R.style.PickDark else R.style.PickLight, { _, y, m, d ->
+        c.set(y, m, d)
+        done(c)
+    }, c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH), c.get(java.util.Calendar.DAY_OF_MONTH)).apply { datePicker.firstDayOfWeek = java.util.Calendar.MONDAY }.show()
+}
+
 private fun Activity.pickMoment(from: Long, done: (Long) -> Unit) {
     val dark = Palette(this).dark
     val theme = if (dark) R.style.PickDark else R.style.PickLight

@@ -43,6 +43,20 @@ enum class Repeat(val title: String) {
     }
 }
 
+/** Dòng đánh dấu trong ghi chú, lưu thẳng bằng chữ nên chia sẻ đi đâu cũng đọc được. */
+object Checks {
+    const val OPEN = "☐ "
+    const val DONE = "☑ "
+
+    private fun start(s: CharSequence, at: Int) = s.lastIndexOf('\n', (at - 1).coerceAtLeast(-1)).let { if (at == 0) 0 else it + 1 }
+
+    /** Dòng chứa vị trí [at] đang có dấu gì, kèm chỗ bắt đầu của dòng. */
+    fun at(s: CharSequence, at: Int): Pair<Int, String> {
+        val i = start(s, at)
+        return i to (if (s.startsWith(OPEN, i)) OPEN else if (s.startsWith(DONE, i)) DONE else "")
+    }
+}
+
 /** Việc cần làm và ghi chú, chỉ nằm trên máy. */
 object Notebook {
     class Task(var text: String, var done: Boolean = false, var at: Long = 0, var repeat: Repeat = Repeat.NONE, val id: Int = fresh()) {
@@ -71,7 +85,7 @@ object Notebook {
     }
 
     class Note(var text: String, var pinned: Boolean = false, var color: Int = 0, var at: Long = System.currentTimeMillis()) {
-        val title get() = text.trim().substringBefore('\n').trim()
+        val title get() = text.trim().substringBefore('\n').trim().removePrefix(Checks.OPEN).removePrefix(Checks.DONE).trim()
         val body get() = text.trim().substringAfter('\n', "").trim()
     }
 

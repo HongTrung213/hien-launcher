@@ -36,6 +36,7 @@ class HienApp : Application() {
         CrashGuard.install(this)
         Prefs.init(this)
         Reminders.init(this)
+        DailyWall.init(this)
         Notebook.load() // trước mọi màn hình, để không nơi nào hiện hay ghi đè sổ tay còn trống
         Custom.init(this)
         IconCache.init(this)
@@ -142,6 +143,7 @@ object Prefs {
     val drawerList get() = bool("drawerList", true)
     val drawerRecent get() = bool("drawerRecent", true)
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
+    val wallDaily get() = bool("wallDaily", false)
     val city get() = str("city", "")
     val calendar get() = bool("calendar", false)
     val welcomed get() = bool("welcomed", false)

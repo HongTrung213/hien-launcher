@@ -69,6 +69,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private val months = mutableListOf<MonthTile>()
     private val taskTiles = mutableListOf<TasksTile>()
     private val noteTiles = mutableListOf<NotesTile>()
+    private val countTiles = mutableListOf<CountTile>()
     private val notebookChanged: () -> Unit = {
         feed?.fillTasks()
         feed?.fillNotes()
@@ -215,8 +216,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         fun show() {
             clocks.forEach { it.update() }
             months.forEach { it.update() }
+            countTiles.forEach { it.update() }
             feed?.tick()
         }
+        DailyWall.check()
         Weather.refresh(::show) // số đã lưu có ngay, số mới tới sau
         show()
     }
@@ -355,6 +358,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         months.clear()
         taskTiles.clear()
         noteTiles.clear()
+        countTiles.clear()
         torchTiles.clear()
         workspace.removeAllViews()
         feed?.let { workspace.addView(it) }
@@ -373,13 +377,20 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private fun viewFor(i: Item): View {
         val long = View.OnLongClickListener { lift(it, i, Source.HOME); true }
         return when (i.type) {
-            Type.CLOCK -> ClockTile(this, ink, !lightWallpaper) { pickCity() }.also { c ->
+            Type.CLOCK -> ClockTile(this, ink, !lightWallpaper) { openWeather() }.also { c ->
                 clocks += c
                 c.setOnLongClickListener(long)
                 passLong(c, c)
             }
             Type.SEARCH -> SearchTile(this, glass) { openSearch() }.also { it.setOnLongClickListener(long); passLong(it, it) }
             Type.QUICK, Type.MONTH, Type.TASKS, Type.NOTES -> tile(i.type).also { it.setOnLongClickListener(long); passLong(it, it) }
+            Type.COUNT -> CountTile(this, glass, i) {
+                Countdown.edit(this, i.key) { name, key ->
+                    i.title = name
+                    i.key = key
+                    commit()
+                }
+            }.also { countTiles += it; it.setOnLongClickListener(long); passLong(it, it) }
             Type.WIDGET -> (if (CrashGuard.safeMode) null else widgets.view(i) { v -> lift(v, i, Source.HOME) }?.also { v ->
                 v.visibility = View.VISIBLE
                 v.setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -418,6 +429,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             Builtin.MONTH -> MonthTile(this, glass)
             Builtin.TASKS -> TasksTile(this, glass)
             Builtin.NOTES -> NotesTile(this, glass)
+            Builtin.COUNT -> CountTile(this, glass, Item(Type.COUNT, Countdown.PRESETS[0].key, Countdown.PRESETS[0].name)) {}
         }
         val w = resources.displayMetrics.widthPixels - dp(20)
         val h = dp(if (b.rows == 1) 92 else 96 * b.rows)
@@ -610,6 +622,14 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     fun editNote(n: Notebook.Note?) = showOverlay(NoteEditor(this, p, n))
 
+    fun openWeather() {
+        val w = Weather.now
+        if (Prefs.city.isEmpty()) pickCity() else if (w == null) {
+            toast(this, "Chưa tải được thời tiết, hãy kiểm tra mạng")
+            tick()
+        } else showOverlay(WeatherPanel(this, p, w))
+    }
+
     fun pickCity() = chooseCity {
         // Đổi thành phố là thay đổi nhỏ, không cần dựng lại cả màn hình
         signature = Prefs.signature()
@@ -628,6 +648,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         if (code == REQ_NOTIFY) {
             drawer.fillBook()
             if (res.firstOrNull() == PackageManager.PERMISSION_DENIED) toast(this, "Hiên sẽ không báo được khi tới giờ")
+        }
+        if (code == REQ_CONTACTS) {
+            Finder.forget()
+            if (res.firstOrNull() == PackageManager.PERMISSION_GRANTED) drawer.contactsReady() else toast(this, "Hiên sẽ không tìm trong danh bạ")
         }
         if (code != REQ_CALENDAR) return
         feed?.refresh()
@@ -673,6 +697,8 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             "dock" -> dock.settle(true)
             "tasks" -> openTab(Drawer.TASKS)
             "note" -> editNote(null)
+            "weather" -> openWeather()
+            "wall" -> DailyWall.next { ok -> if (!ok) toast(this, "Hãy chọn ảnh trong Cài đặt Hiên, mục Hình nền mỗi ngày") }
             "feed" -> if (feed != null) workspace.setPage(0, true)
             "lock" -> if (!LockService.lock()) askLock()
             else -> if (what.startsWith("app:")) Apps.launch(null, what.substring(4))
@@ -892,7 +918,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     fun spanOf(i: AppWidgetProviderInfo): Pair<Int, Int> = cellSize().let { widgets.span(i, it.first, it.second, cols, rows) }
 
-    fun addBuiltin(b: Builtin) = drop(Item(b.type, w = cols, h = b.rows))
+    fun addBuiltin(b: Builtin) {
+        if (b != Builtin.COUNT) return drop(Item(b.type, w = cols, h = b.rows))
+        Countdown.edit(this, Countdown.PRESETS[0].key) { name, key -> drop(Item(b.type, key, name, w = cols, h = b.rows)) }
+    }
 
     private fun drop(i: Item) {
         val here = homePage
@@ -1027,6 +1056,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         private const val REQ_CALENDAR = 13
         private const val REQ_PHOTO = 14
         const val REQ_NOTIFY = 15
+        const val REQ_CONTACTS = 16
         const val SHOW_TASKS = "com.hien.launcher.TASKS"
     }
 }

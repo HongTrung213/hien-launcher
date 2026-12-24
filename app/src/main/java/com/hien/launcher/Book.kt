@@ -240,7 +240,7 @@ fun LauncherActivity.deleteNote(n: Notebook.Note, done: () -> Unit) = confirm("X
 }
 
 /** Trang viết ghi chú. Chữ được lưu ngay trong lúc gõ, không có nút Lưu để quên. */
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.Note?) : Overlay(host) {
     override val overKeyboard get() = true
     private val note = old ?: Notebook.Note("")
@@ -266,11 +266,22 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
             isVerticalScrollBarEnabled = true
-            onText {
-                dirty = true
-                removeCallbacks(save)
-                postDelayed(save, 700)
-            }
+            addTextChangedListener(object : TextWatcher {
+                private var enter = -1
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) { enter = if (!editing && c == b + 1 && s[a + b] == '\n') a + b else -1 }
+                override fun afterTextChanged(s: Editable) {
+                    if (editing) return
+                    if (enter in s.indices) carry(s, enter)
+                    enter = -1
+                    dim(s)
+                    dirty = true
+                    removeCallbacks(save)
+                    postDelayed(save, 700)
+                }
+            })
+            dim(text)
+            setOnTouchListener { _, e -> tapBox(e) }
         }
         addView(host.column {
             addView(bar, lp(MATCH, dp(56), l = dp(4), r = dp(4)))
@@ -294,12 +305,86 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
         }
     }
 
+    /** Đang tự sửa chữ, không phải người dùng gõ. */
+    private var editing = false
+
+    private fun change(f: (Editable) -> Unit) {
+        editing = true
+        f(field.text)
+        editing = false
+        dim(field.text)
+        dirty = true
+        removeCallbacks(save)
+        postDelayed(save, 700)
+    }
+
+    /** Xuống dòng trong danh sách thì có sẵn ô mới; xuống dòng ở ô trống thì thôi danh sách. */
+    private fun carry(s: Editable, at: Int) {
+        val (from, mark) = Checks.at(s, at)
+        if (mark.isEmpty()) return
+        editing = true
+        if (at - from <= mark.length) s.delete(from, at + 1) else s.insert(at + 1, Checks.OPEN)
+        editing = false
+    }
+
+    /** Dòng đã xong thì mờ và gạch ngang. */
+    private fun dim(s: Editable) {
+        for (o in s.getSpans(0, s.length, Struck::class.java)) s.removeSpan(o)
+        var i = 0
+        while (i <= s.length) {
+            val end = s.indexOf('\n', i).let { if (it < 0) s.length else it }
+            if (s.startsWith(Checks.DONE, i)) s.setSpan(Struck(p.dim), i + Checks.DONE.length, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = end + 1
+        }
+    }
+
+    private class Struck(private val color: Int) : android.text.style.CharacterStyle(), android.text.style.UpdateAppearance {
+        override fun updateDrawState(t: android.text.TextPaint) {
+            t.color = color
+            t.isStrikeThruText = true
+        }
+    }
+
+    private var pressX = 0f
+    private var pressY = 0f
+
+    /** Chạm trúng ô vuông đầu dòng thì đánh dấu, không mở bàn phím. */
+    private fun tapBox(e: android.view.MotionEvent): Boolean {
+        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) { pressX = e.x; pressY = e.y }
+        if (e.actionMasked != android.view.MotionEvent.ACTION_UP || Math.hypot((e.x - pressX).toDouble(), (e.y - pressY).toDouble()) > dp(10)) return false
+        val l = field.layout ?: return false
+        val y = e.y.toInt() - field.totalPaddingTop + field.scrollY
+        if (y > l.height || e.x > field.totalPaddingLeft + dp(26)) return false
+        val i = l.getLineStart(l.getLineForVertical(y))
+        val (from, mark) = Checks.at(field.text, i)
+        if (mark.isEmpty() || from != i) return false
+        change { it.replace(i, i + mark.length, if (mark == Checks.OPEN) Checks.DONE else Checks.OPEN) }
+        field.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        e.action = android.view.MotionEvent.ACTION_CANCEL
+        field.onTouchEvent(e)
+        return true
+    }
+
+    /** Biến các dòng đang chọn thành danh sách, hoặc trả về chữ thường. */
+    private fun toggleList() = change { s ->
+        val lines = mutableListOf<Int>()
+        var i = Checks.at(s, minOf(field.selectionStart, field.selectionEnd).coerceAtLeast(0)).first
+        val end = maxOf(field.selectionStart, field.selectionEnd, 0)
+        do {
+            lines += i
+            i = s.indexOf('\n', i) + 1
+        } while (i in 1..end)
+        val off = lines.all { Checks.at(s, it).second.isNotEmpty() }
+        for (k in lines.reversed()) if (off) s.delete(k, k + Checks.OPEN.length) else if (Checks.at(s, k).second.isEmpty()) s.insert(k, Checks.OPEN)
+    }
+
     private fun paint() {
         setBackgroundColor(paper(note, p, p.ground))
         bar.removeAllViews()
         fun button(icon: Int, name: String, tint: Int = p.text, f: () -> Unit) = bar.addView(host.iconButton(icon, tint, name, p.dark, f), lp(dp(48), dp(48)))
         button(R.drawable.ic_back, "Quay lại") { close() }
         bar.addView(View(host), lp(0, 1, 1f))
+        button(R.drawable.ic_checklist, "Danh sách đánh dấu") { toggleList() }
         button(if (note.pinned) R.drawable.ic_pin else R.drawable.ic_pin_off, if (note.pinned) "Bỏ ghim" else "Ghim lên đầu", if (note.pinned) p.accent else p.text) { note.pinned = !note.pinned; dirty = true; store(); paint() }
         button(R.drawable.ic_share, "Chia sẻ") { if (field.text.isNotBlank()) host.shareNote(field.text.toString()) }
         button(R.drawable.ic_delete, "Xóa ghi chú") {

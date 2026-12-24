@@ -9,7 +9,10 @@ import kotlin.math.roundToInt
 /** Thời tiết từ Open-Meteo (không cần khóa, không cần vị trí): người dùng tự chọn thành phố. */
 object Weather {
     class City(val name: String, val lat: Double, val lon: Double)
-    class Now(val temp: Int, val code: Int, val day: Boolean, val max: Int, val min: Int)
+    class Hour(val hour: Int, val temp: Int, val code: Int, val rain: Int, val day: Boolean)
+    class Day(val code: Int, val max: Int, val min: Int, val rain: Int)
+    class Now(val temp: Int, val code: Int, val day: Boolean, val max: Int, val min: Int, val feels: Int? = null, val humidity: Int = 0, val wind: Int = 0,
+        val hours: List<Hour> = emptyList(), val days: List<Day> = emptyList())
 
     val CITIES = listOf(
         City("Hà Nội", 21.03, 105.85), City("TP. Hồ Chí Minh", 10.78, 106.70), City("Đà Nẵng", 16.07, 108.22),
@@ -53,11 +56,11 @@ object Weather {
                 val o = JSONObject(Prefs.sp.getString("weather", "{}")!!)
                 if (o.optString("city") == city.name) {
                     now = parse(o.getString("body"))
-                    fetchedAt = o.getLong("at")
+                    if (now!!.days.isNotEmpty()) fetchedAt = o.getLong("at") // bản cũ chưa lưu dự báo thì tải lại ngay
                 }
             }
         }
-        if (now != null && t - fetchedAt > 6 * 3_600_000L) now = null
+        if (now != null && fetchedAt > 0 && t - fetchedAt > 6 * 3_600_000L) now = null
         if (t - fetchedAt < 30 * 60_000L || t - triedAt < 60_000L) return
         triedAt = t
         Exec.io.execute {
@@ -74,7 +77,9 @@ object Weather {
     }
 
     fun url(c: City) = String.format(Locale.US, "https://api.open-meteo.com/v1/forecast?latitude=%.2f&longitude=%.2f" +
-        "&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1", c.lat, c.lon)
+        "&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+        "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
+        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7", c.lat, c.lon)
 
     private fun get(u: String): String {
         val c = URL(u).openConnection() as HttpURLConnection
@@ -92,8 +97,39 @@ object Weather {
         val o = JSONObject(body)
         val cur = o.getJSONObject("current")
         val d = o.getJSONObject("daily")
-        return Now(cur.getDouble("temperature_2m").roundToInt(), cur.getInt("weather_code"), cur.optInt("is_day", 1) == 1,
-            d.getJSONArray("temperature_2m_max").getDouble(0).roundToInt(), d.getJSONArray("temperature_2m_min").getDouble(0).roundToInt())
+        val max = d.getJSONArray("temperature_2m_max")
+        val min = d.getJSONArray("temperature_2m_min")
+        val sky = d.optJSONArray("weather_code")
+        val rain = d.optJSONArray("precipitation_probability_max")
+        val days = if (sky == null) emptyList() else (0 until sky.length()).filter { !max.isNull(it) && !min.isNull(it) }
+            .map { Day(sky.optInt(it), max.getDouble(it).roundToInt(), min.getDouble(it).roundToInt(), rain?.optInt(it) ?: 0) }
+        val hours = o.optJSONObject("hourly")?.let { h ->
+            val time = h.getJSONArray("time")
+            val temp = h.getJSONArray("temperature_2m")
+            // Bắt đầu từ giờ hiện tại; chuỗi giờ dạng ISO nên so như chữ là đúng thứ tự
+            val from = cur.optString("time").take(13)
+            (0 until time.length()).filter { time.getString(it).take(13) >= from && !temp.isNull(it) }.take(24).map {
+                Hour(time.getString(it).substring(11, 13).toInt(), temp.getDouble(it).roundToInt(), h.getJSONArray("weather_code").optInt(it),
+                    h.optJSONArray("precipitation_probability")?.optInt(it) ?: 0, h.optJSONArray("is_day")?.optInt(it, 1) != 0)
+            }
+        }.orEmpty()
+        return Now(cur.getDouble("temperature_2m").roundToInt(), cur.getInt("weather_code"), cur.optInt("is_day", 1) == 1, max.getDouble(0).roundToInt(), min.getDouble(0).roundToInt(),
+            cur.optDouble("apparent_temperature").takeIf { !it.isNaN() }?.roundToInt(), cur.optInt("relative_humidity_2m"), cur.optDouble("wind_speed_10m", 0.0).roundToInt(), hours, days)
+    }
+
+    private fun wet(code: Int) = code in 51..67 || code in 80..82 || code >= 95
+
+    /** Một câu đáng biết trước khi ra khỏi nhà, nếu có. */
+    fun advice(w: Now): String? {
+        val soon = w.hours.take(12)
+        val rain = soon.indexOfFirst { it.rain >= 50 && wet(it.code) }
+        return when {
+            rain == 0 || wet(w.code) -> soon.firstOrNull { it.rain < 40 && !wet(it.code) }?.let { "Mưa có thể tạnh khoảng ${it.hour} giờ, nhớ mang ô." } ?: "Mưa còn kéo dài, nhớ mang ô."
+            rain > 0 -> "Mưa từ khoảng ${soon[rain].hour} giờ, nhớ mang ô."
+            w.max >= 36 -> "Nắng gắt, tránh ra ngoài lâu lúc trưa."
+            w.min <= 13 -> "Trời rét, mặc ấm khi ra ngoài."
+            else -> null
+        }
     }
 
     /** Mã thời tiết WMO sang tiếng Việt. */
@@ -112,9 +148,11 @@ object Weather {
         else -> "Thời tiết"
     }
 
-    fun icon(w: Now) = when (w.code) {
-        0, 1 -> if (w.day) R.drawable.ic_sunny else R.drawable.ic_night
-        2 -> if (w.day) R.drawable.ic_partly else R.drawable.ic_cloudy
+    fun icon(w: Now) = icon(w.code, w.day)
+
+    fun icon(code: Int, day: Boolean) = when (code) {
+        0, 1 -> if (day) R.drawable.ic_sunny else R.drawable.ic_night
+        2 -> if (day) R.drawable.ic_partly else R.drawable.ic_cloudy
         3 -> R.drawable.ic_cloudy
         45, 48 -> R.drawable.ic_fog
         in 71..77, 85, 86 -> R.drawable.ic_snow

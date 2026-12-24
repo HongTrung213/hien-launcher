@@ -27,6 +27,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
     private val events = host.column()
     private val tasks = host.column()
     private val notes = host.column()
+    private val usage = host.column()
 
     init {
         setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xF2))
@@ -35,7 +36,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         Notebook.load()
         box.addView(greeting, lp(MATCH, WRAP, l = dp(4)))
         box.addView(dateLine, lp(MATCH, WRAP, l = dp(4), t = dp(6), b = dp(6)))
-        weather.setOnClickListener { host.pickCity() }
+        weather.setOnClickListener { host.openWeather() }
         weather.minimumHeight = dp(48)
         box.addView(weather, lp(MATCH, WRAP, l = dp(4)))
         box.addView(oftenCard)
@@ -44,6 +45,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         }, events))
         box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { host.editTask(null) }, tasks))
         box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { host.editNote(null) }, notes))
+        box.addView(card("Thời gian dùng máy", R.drawable.ic_usage, null, usage))
         addView(box)
     }
 
@@ -68,6 +70,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         fillEvents()
         fillTasks()
         fillNotes()
+        fillUsage()
     }
 
     fun tick() {
@@ -158,6 +161,49 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         t.add(Calendar.DAY_OF_YEAR, 1)
         val day = if (today) "Hôm nay" else if (same(t)) "Ngày mai" else Time.date(c)
         return if (e.allDay) "$day, cả ngày" else "$day, ${Time.clock(host, c)}"
+    }
+
+    private fun fillUsage() {
+        if (!ScreenTime.allowed(host)) {
+            usage.removeAllViews()
+            usage.addView(hint("Xem hôm nay bạn dùng ứng dụng nào nhiều nhất. Số liệu chỉ nằm trên máy."))
+            usage.addView(host.pill("Bật", p) { host.askUsage() }, lp(WRAP, dp(44)))
+            return
+        }
+        Exec.io.execute {
+            val got = ScreenTime.read(host.applicationContext)
+            Exec.main.post {
+                usage.removeAllViews()
+                if (got == null) return@post usage.addView(hint("Máy không cho đọc thời gian dùng."))
+                // Chỉ tính ứng dụng người dùng mở được, bỏ hộp thoại hệ thống và launcher khác
+                val known = Apps.all.associateBy { it.pkg }
+                val today = got.first.apps.filter { it.first in known }
+                val before = got.second.apps.filter { it.first in known }.sumOf { it.second }
+                usage.addView(host.label(ScreenTime.say(today.sumOf { it.second }), 26, p.text, Font.light(host)))
+                usage.addView(host.label("Hôm nay. Cả ngày hôm qua: ${ScreenTime.say(before).lowercase(VI)}", 13, p.dim, lines = 2), lp(WRAP, WRAP, t = dp(4), b = dp(8)))
+                val shown = today.take(5).map { (pkg, ms) -> known.getValue(pkg) to ms }
+                val most = shown.firstOrNull()?.second ?: 1
+                for ((a, ms) in shown) usage.addView(host.row {
+                    minimumHeight = dp(52)
+                    background = host.ripple(0, dp(12).toFloat(), p.dark)
+                    val img = android.widget.ImageView(host)
+                    IconCache.load(a.key) { img.setImageBitmap(it) }
+                    addView(img, lp(dp(32), dp(32), r = dp(12)))
+                    addView(host.column {
+                        addView(host.row {
+                            addView(host.label(a.label, 15, p.text), lp(0, WRAP, 1f))
+                            addView(host.label(ScreenTime.say(ms), 13, p.dim), lp(WRAP, WRAP, l = dp(8)))
+                        })
+                        val part = (ms / most.toFloat()).coerceIn(.02f, 1f)
+                        addView(host.row {
+                            addView(View(host).apply { background = round(p.accent, dp(3).toFloat()) }, lp(0, dp(5), part))
+                            addView(View(host), lp(0, dp(5), 1 - part))
+                        }, lp(MATCH, WRAP, t = dp(6)))
+                    }, lp(0, WRAP, 1f))
+                    setOnClickListener { Apps.launch(img, a.key) }
+                }, lp(MATCH, WRAP))
+            }
+        }
     }
 
     fun fillTasks() {
