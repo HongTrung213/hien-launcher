@@ -29,7 +29,20 @@ open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLa
         if (dim != 0) setBackgroundColor(dim)
         isClickable = true
         setOnClickListener { close() }
+        alpha = 0f
+        animate().alpha(1f).setDuration(150).withLayer().start()
     }
+
+    private var closing = false
+
+    /** Mờ dần rồi mới gỡ; trong lúc đó cú chạm đi xuyên xuống màn hình chính. */
+    fun leave() {
+        closing = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        animate().alpha(0f).setDuration(110).withLayer().withEndAction { detach() }.start()
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent) = !closing && super.dispatchTouchEvent(e)
 
     /** Có ô nhập chữ, cần tránh bàn phím. */
     open val overKeyboard get() = false
@@ -37,6 +50,9 @@ open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLa
     fun close() = host.closeOverlay(this)
     open fun onClosed() {}
 }
+
+/** Vào nhanh rồi chậm dần, dùng cho mọi thẻ hiện lên. */
+val EASE = android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)
 
 class MenuAction(val text: String, val icon: Int, val run: () -> Unit)
 
@@ -89,8 +105,7 @@ class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcu
         card.pivotY = if (y < a.top) h.toFloat() else 0f
         card.scaleX = .85f
         card.scaleY = .85f
-        card.alpha = 0f
-        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(140).start()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(EASE).start()
     }
 }
 
@@ -127,7 +142,7 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
         folder.children.forEachIndexed { i, c ->
             c.x = i % cols; c.y = i / cols; c.w = 1; c.h = 1
             val b = BubbleView(host)
-            b.style(p.text, false, (dp(54) * Prefs.iconSize / 100f).toInt(), true)
+            b.style(p.text, false, IconCache.sizeFor(5), true)
             b.bind(c)
             b.setOnClickListener { close(); host.launchItem(it, c) }
             b.setOnLongClickListener { host.lift(it, c, Source.FOLDER); true }
@@ -136,11 +151,9 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
         val scroll = ScrollView(host).apply { addView(grid) }
         card.addView(scroll, lp(MATCH, minOf(grid.rows, 4) * grid.fixedCell))
         addView(card, LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(22), 0, dp(22), 0) })
-        alpha = 0f
         card.scaleX = .9f
         card.scaleY = .9f
-        animate().alpha(1f).setDuration(140).start()
-        card.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(EASE).start()
         isFocusableInTouchMode = true
         requestFocus()
     }
@@ -188,7 +201,7 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
         sheet.addView(list, lp(MATCH, 0, 1f))
         addView(sheet, LayoutParams(MATCH, MATCH).apply { topMargin = host.insetTop + dp(40); bottomMargin = -dp(28) })
         sheet.translationY = dp(120).toFloat()
-        sheet.animate().translationY(0f).setDuration(200).start()
+        sheet.animate().translationY(0f).setDuration(260).setInterpolator(EASE).start()
         load()
     }
 
@@ -229,7 +242,7 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
                 setPadding(dp(8), dp(8), dp(8), dp(12))
                 addView(ImageView(host).apply {
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    background = if (type == 1) Palette.backdrop(host).apply { cornerRadius = dp(14).toFloat() } else round(p.ground, dp(14).toFloat())
+                    background = if (type == 1) round(Palette.backdrop(host), dp(14).toFloat()) else round(p.ground, dp(14).toFloat())
                     clipToOutline = true
                     setPadding(dp(6), dp(6), dp(6), dp(6))
                 }, lp(MATCH, if (type == 1) WRAP else dp(108)))

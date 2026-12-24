@@ -2,11 +2,11 @@
 
 Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với người từng dùng Microsoft Launcher. Không quảng cáo, không thu thập dữ liệu.
 
-![Màn hình chính, trang cài đặt, chọn kiểu biểu tượng và tiện ích lịch tháng](docs/man-hinh.png)
+![Màn hình chính, ngăn ứng dụng, trang cài đặt và phần chọn màu](docs/man-hinh.png)
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.2.0, khoảng 520 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.3.0, khoảng 530 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -24,8 +24,8 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 - **Tiện ích của Hiên**: nút truy cập nhanh (đèn pin, mạng, Bluetooth, âm lượng, độ sáng), lịch tháng có âm lịch, việc cần làm.
 - **Ngăn ứng dụng**: xếp theo chữ cái, tìm không cần gõ dấu ("may anh" ra "Máy ảnh"), ẩn ứng dụng.
 - **Bảng tin**: ứng dụng hay dùng, lịch, việc cần làm, ghi chú.
-- **Cài đặt trực quan**: có hình xem trước màn hình chính đổi ngay theo từng lựa chọn, lưới truy cập nhanh và dải thêm tiện ích.
-- **Tùy chỉnh**: sáng/tối, sáu màu nhấn, hình dạng và cỡ biểu tượng, cỡ chữ, số cột và hàng, độ đậm của dock, ẩn thanh trạng thái, khóa bố cục, sao lưu ra tệp.
+- **Cài đặt trực quan**: hình xem trước nằm ngay trên hình nền thật và đổi theo từng lựa chọn, lưới truy cập nhanh và dải thêm tiện ích.
+- **Tùy chỉnh**: sáng/tối, màu nhấn lấy theo hình nền hoặc sáu màu có sẵn, hình dạng và cỡ biểu tượng, cỡ chữ, số cột và hàng, độ đậm của dock, ẩn thanh trạng thái, khóa bố cục, sao lưu ra tệp.
 
 ## Để ổn định
 

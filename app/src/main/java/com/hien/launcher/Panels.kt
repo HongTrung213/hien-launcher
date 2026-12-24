@@ -11,22 +11,21 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.core.graphics.ColorUtils
 import java.util.Calendar
 
 /** Khung chung của các tiện ích Hiên: thẻ bo góc, hơi trong. */
 @SuppressLint("ViewConstructor")
 open class PanelTile(ctx: Context, p: Palette) : FrameLayout(ctx) {
-    protected val card = FrameLayout(ctx).apply { background = round(ColorUtils.setAlphaComponent(p.card, 0xF0), dp(24).toFloat()) }
+    protected val card = FrameLayout(ctx).apply { background = round(p.card, dp(24).toFloat()) }
 
     init { addView(card, LayoutParams(MATCH, MATCH).apply { setMargins(dp(8), dp(6), dp(8), dp(6)) }) }
 }
 
-/** Các nút nhanh. [fill] do màn hình chính cấp, vì nó giữ trạng thái đèn pin. */
+/** Các nút nhanh, thẳng cột với biểu tượng ứng dụng. [fill] do màn hình chính cấp, vì nó giữ trạng thái đèn pin. */
 @SuppressLint("ViewConstructor")
-class QuickTile(ctx: Context, p: Palette, fill: (LinearLayout) -> Unit) : PanelTile(ctx, p) {
+class QuickTile(ctx: Context, fill: (LinearLayout) -> Unit) : FrameLayout(ctx) {
     init {
-        card.addView(ctx.row { setPadding(dp(6), 0, dp(6), 0); fill(this) }, LayoutParams(MATCH, WRAP, Gravity.CENTER))
+        addView(ctx.row { fill(this) }, LayoutParams(MATCH, WRAP, Gravity.CENTER))
     }
 }
 
@@ -158,7 +157,7 @@ class MonthTile(ctx: Context, private val p: Palette) : PanelTile(ctx, p) {
                     val r = minOf(ch, cw) * .48f
                     c.drawRoundRect(x - r, y - r, x + r, y + r, r * .5f, r * .5f, paint)
                 }
-                paint.color = if (on) p.onAccent else if ((lead + i) % 7 == 6) 0xFFD32F3D.toInt() else p.text
+                paint.color = if (on) p.onAccent else if ((lead + i) % 7 == 6) p.red else p.text
                 paint.textSize = big
                 paint.typeface = Font.medium(context)
                 c.drawText("${i + 1}", x, y + big * .22f, paint)

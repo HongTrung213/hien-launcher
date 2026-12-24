@@ -27,18 +27,27 @@ object IconCache {
     }
 
     fun init(c: Context) { ctx = c }
-    val size get() = (60 * ctx.resources.displayMetrics.density).toInt()
+    /** Cạnh biểu tượng trên màn hình. Kho lưu đúng cỡ này nên lúc vẽ không phải co giãn, hình luôn nét. */
+    val size get() = sizeFor(Prefs.cols)
+
+    fun sizeFor(cols: Int): Int {
+        val m = ctx.resources.displayMetrics
+        val cell = (m.widthPixels - 20 * m.density) / cols
+        val home = (m.widthPixels - 20 * m.density) / Prefs.cols
+        return minOf(minOf(56 * m.density, home * .755f) * Prefs.iconSize / 100f, cell * .9f).toInt()
+    }
     fun peek(id: String): Bitmap? = cache.get(id)
     fun clear() = cache.evictAll()
     fun trim() = cache.trimToSize(cache.maxSize() / 3)
     fun evict(pkg: String) = cache.snapshot().keys.filter { it.startsWith("$pkg/") }.forEach { cache.remove(it) }
 
-    private var colors = ""
+    private var look = ""
 
-    /** Biểu tượng đơn sắc phải vẽ lại khi đổi sáng/tối hay màu nhấn. */
-    fun colorsAre(c: String) {
-        if (c != colors) clear()
-        colors = c
+    /** Đổi cỡ thì phải vẽ lại; biểu tượng đơn sắc còn phải vẽ lại khi đổi sáng/tối hay màu nhấn. */
+    fun lookIs(p: Palette) {
+        val l = "$size" + if (Prefs.iconStyle == "don_sac") " ${p.dark} ${p.accent}" else ""
+        if (l != look) clear()
+        look = l
     }
 
     fun drop(id: String) { cache.remove(id) }
@@ -99,6 +108,8 @@ object IconCache {
             val hit = cache.get(id)
             val made = if (hit == null) Custom.icon(id) ?: safe("vẽ biểu tượng") { source() } else null
             if (made != null) cache.put(id, made) // biểu tượng tạm thì không giữ, lần sau thử lại
+            // Danh sách ứng dụng chưa đọc xong thì chờ: nơi gọi sẽ hỏi lại, còn hơn nháy lên một hình tạm
+            if (hit == null && made == null && !Apps.loaded) return@execute
             val bmp = hit ?: made ?: safe("biểu tượng tạm") { render(ctx.packageManager.defaultActivityIcon, size, Prefs.iconShape) } ?: return@execute
             Exec.main.post { done(bmp) }
         }
@@ -115,7 +126,7 @@ object IconCache {
         // Viền rất mảnh để biểu tượng nền trắng không tan vào hình nền sáng
         val s = art.width.toFloat()
         c.clipPath(path)
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = s * .016f; color = 0x1F000000 })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = s * .016f; color = 0x12000000 })
         return out
     }
 

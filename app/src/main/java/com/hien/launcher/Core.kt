@@ -112,7 +112,7 @@ object Prefs {
     }.apply()
 
     val theme get() = str("theme", "system")
-    val accent get() = int("accent", 0, 0..Palette.ACCENTS.lastIndex)
+    val accent get() = int("accent", Palette.AUTO, 0..Palette.AUTO)
     val iconShape get() = str("iconShape", "bo")
     val iconSize get() = int("iconSize", 100, 70..130)
     val labels get() = bool("labels", true)

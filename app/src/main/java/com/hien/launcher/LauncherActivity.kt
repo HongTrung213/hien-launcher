@@ -40,6 +40,8 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     lateinit var widgets: Widgets
         private set
     private lateinit var p: Palette
+    /** Màu cho những thứ nằm thẳng trên hình nền. */
+    private lateinit var glass: Palette
     private lateinit var workspace: Workspace
     private lateinit var dock: Dock
     private lateinit var dots: PageDots
@@ -78,8 +80,10 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         current = this
         signature = Prefs.signature()
         p = Palette(this)
-        if (Prefs.iconStyle == "don_sac") IconCache.colorsAre("${p.dark} ${Prefs.accent}")
+        glass = Palette(this, onWall = true)
+        IconCache.lookIs(p)
         lightWallpaper = Palette.wallpaperIsLight(this)
+        smooth()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -147,6 +151,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         root.cancel()
         widgets.stop()
         if (drawer.isOpen) drawer.settle(open = false, animate = false)
+        drawer.freshen() // hàng mở gần đây được dựng lại lúc không ai nhìn
         dock.settle(open = false, animate = false)
     }
 
@@ -207,9 +212,15 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     /** Kiểu cụ thể chỉ có từ Android 8.1 nên giữ dưới dạng Any. */
     private val wallpaperListener: Any? = if (Build.VERSION.SDK_INT >= 27) WallpaperManager.OnColorsChangedListener { _, _ ->
-        val l = Palette.wallpaperIsLight(this)
-        if (l != lightWallpaper) {
-            lightWallpaper = l
+        Palette.forget()
+        val before = p.accent
+        p = Palette(this)
+        // Màu nhấn đổi theo hình nền thì ngăn ứng dụng và bảng tin cũng phải dựng lại
+        if (p.accent != before && hasWindowFocus()) recreate() else {
+            if (p.accent != before) signature = ""
+            glass = Palette(this, onWall = true)
+            lightWallpaper = Palette.wallpaperIsLight(this)
+            root.background = if (lightWallpaper) null else Scrim(this)
             bindAll()
             bars()
         }
@@ -220,6 +231,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private fun build() {
         root = DragLayer(this)
         root.target = this
+        if (!lightWallpaper) root.background = Scrim(this)
         workspace = Workspace(this)
         workspace.callback = this
         workspace.effect = Prefs.effect
@@ -233,24 +245,37 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         dots.hasFeed = feed != null
         root.addView(workspace, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(dots, FrameLayout.LayoutParams(MATCH, dp(20), Gravity.BOTTOM))
-        root.addView(dock, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        root.addView(dock, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
+            // Không có nền thì biểu tượng dock thẳng cột với các trang
+            val side = if (Prefs.dockAlpha == 0) 0 else dp(8)
+            leftMargin = side
+            rightMargin = side
+        })
         root.addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(dropBar, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        if (dock.expandable) fillQuick(dock.quick, torchDock)
+        if (dock.expandable) fillQuick(dock.quick, torchDock, p)
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) safe("theo dõi đèn pin") {
             getSystemService(CameraManager::class.java).registerTorchCallback(torchCallback, Exec.main)
         }
         dock.onProgress = { v -> if (!drawer.isOpen) dots.alpha = 1 - v }
         drawer.onProgress = { v ->
-            val home = 1 - v
+            // Màn hình chính lùi lại và mờ đi trong nửa đầu, ngăn ứng dụng trượt lên che phần còn lại
+            val home = (1 - v * 1.8f).coerceAtLeast(0f)
             workspace.alpha = home
             dots.alpha = home
             dock.alpha = home
+            workspace.scaleX = 1 - v * .06f
+            workspace.scaleY = workspace.scaleX
             // TalkBack không được đọc màn hình chính nằm sau ngăn ứng dụng
             val a = if (v > .5f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
             workspace.importantForAccessibility = a
             dock.importantForAccessibility = a
             bars()
+        }
+        drawer.onLayer = { on ->
+            val t = if (on) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+            workspace.setLayerType(t, null)
+            dock.setLayerType(t, null)
         }
         setContentView(root)
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, w ->
@@ -280,14 +305,29 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private fun pad(v: View) = v.setPadding(dp(10), insetTop + dp(8), dp(10), dock.collapsedHeight + dp(24))
 
     private fun bars() {
+        val covered = drawer.progress > .94f || (feed != null && workspace.page == 0)
+        // Hàm này chạy ở mọi khung hình lúc vuốt, mà đổi màu thanh hệ thống thì đắt: chỉ gọi khi thật sự đổi
+        val now = "$covered $lightWallpaper"
+        if (now == barsNow) return
+        barsNow = now
         val c = WindowCompat.getInsetsController(window, root)
-        val covered = drawer.progress > .5f || (feed != null && workspace.page == 0)
         c.isAppearanceLightStatusBars = if (covered) !p.dark else lightWallpaper
         c.isAppearanceLightNavigationBars = if (covered || Prefs.dockAlpha >= 50) !p.dark else lightWallpaper
         if (!Prefs.statusBar) {
             c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.statusBars())
         }
+    }
+
+    private var barsNow = ""
+
+    /** Màn hình 90 hay 120 Hz: nhiều máy vẫn giữ ứng dụng lạ ở 60 Hz nếu ứng dụng không xin. */
+    private fun smooth() = safe("tần số quét") {
+        @Suppress("DEPRECATION")
+        val d = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+        val now = d?.mode ?: return@safe
+        val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return@safe
+        if (best.refreshRate > now.refreshRate + 1) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
     }
 
     private fun page() = CellLayout(this, cols, rows).also(::pad)
@@ -322,7 +362,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
                 c.setOnLongClickListener(long)
                 passLong(c, c)
             }
-            Type.SEARCH -> SearchTile(this, p) { openSearch() }.also { it.setOnLongClickListener(long); passLong(it, it) }
+            Type.SEARCH -> SearchTile(this, glass) { openSearch() }.also { it.setOnLongClickListener(long); passLong(it, it) }
             Type.QUICK, Type.MONTH, Type.TASKS -> tile(i.type).also { it.setOnLongClickListener(long); passLong(it, it) }
             Type.WIDGET -> (if (CrashGuard.safeMode) null else widgets.view(i) { v -> lift(v, i, Source.HOME) }?.also { v ->
                 v.visibility = View.VISIBLE
@@ -335,10 +375,9 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             }
             else -> BubbleView(this).apply {
                 val dockIcon = i.page == DOCK
-                val cell = resources.displayMetrics.widthPixels / (if (dockIcon) Prefs.dockCols else cols)
-                val size = minOf((dp(56) * Prefs.iconSize / 100f).toInt(), (cell * .82f).toInt())
+                val size = IconCache.sizeFor(if (dockIcon) Prefs.dockCols else cols)
                 val solid = dockIcon && Prefs.dockAlpha >= 50
-                if (solid) folderColor = p.field
+                folderColor = if (solid) p.field else glass.card
                 style(if (solid) p.text else ink, !solid && !lightWallpaper, size, if (dockIcon) Prefs.dockLabels else Prefs.labels)
                 bind(i)
                 setOnClickListener { if (i.type == Type.FOLDER) showOverlay(FolderView(this@LauncherActivity, p, i)) else launchItem(it, i) }
@@ -348,19 +387,19 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     }
 
     private fun tile(t: Type): View = when (t) {
-        Type.QUICK -> QuickTile(this, p) { fillQuick(it, torchTiles) }
-        Type.MONTH -> MonthTile(this, p).also { months += it }
-        else -> TasksTile(this, p).also { taskTiles += it }
+        Type.QUICK -> QuickTile(this) { fillQuick(it, torchTiles, glass) }
+        Type.MONTH -> MonthTile(this, glass).also { months += it }
+        else -> TasksTile(this, glass).also { taskTiles += it }
     }
 
     /** Hình của một tiện ích Hiên, đúng như khi nằm trên màn hình chính. */
     fun tilePicture(b: Builtin, width: Int): Bitmap? = safe("hình tiện ích") {
         val v = when (b) {
-            Builtin.CLOCK -> ClockTile(this, -1, true) {}
-            Builtin.SEARCH -> SearchTile(this, p) {}
-            Builtin.QUICK -> QuickTile(this, p) { fillQuick(it, mutableListOf()) }
-            Builtin.MONTH -> MonthTile(this, p)
-            Builtin.TASKS -> TasksTile(this, p)
+            Builtin.CLOCK -> ClockTile(this, ink, !lightWallpaper) {}
+            Builtin.SEARCH -> SearchTile(this, glass) {}
+            Builtin.QUICK -> QuickTile(this) { fillQuick(it, mutableListOf(), glass) }
+            Builtin.MONTH -> MonthTile(this, glass)
+            Builtin.TASKS -> TasksTile(this, glass)
         }
         val w = resources.displayMetrics.widthPixels - dp(20)
         val h = dp(if (b.rows == 1) 92 else 96 * b.rows)
@@ -530,7 +569,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
     fun closeOverlay(o: Overlay) {
         if (!overlays.remove(o)) return
-        o.detach()
+        o.leave()
         o.onClosed()
     }
 
@@ -582,8 +621,9 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         return true
     }
 
-    override fun onSwipeUpMove(dy: Float) = drawer.move(-dy / (root.height * .55f).coerceAtLeast(1f))
-    override fun onSwipeUpEnd(velocity: Float) = drawer.settle(if (abs(velocity) > dp(300)) velocity < 0 else drawer.progress > .35f)
+    /** Ngăn ứng dụng bám đúng theo ngón tay, hơi nhanh hơn một chút để đỡ phải vuốt dài. */
+    override fun onSwipeUpMove(dy: Float) = drawer.move(-dy * 1.25f / root.height.coerceAtLeast(1))
+    override fun onSwipeUpEnd(velocity: Float) = drawer.settle(if (abs(velocity) > dp(300)) velocity < 0 else drawer.progress > .3f, velocity = velocity)
 
     override fun onSwipeDown() {
         if (dock.expanded) return dock.settle(false)
@@ -888,35 +928,40 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private val torchCallback = object : CameraManager.TorchCallback() {
         override fun onTorchModeChanged(id: String, on: Boolean) {
             torchOn = on
-            (torchDock + torchTiles).forEach { paintQuick(it, on) }
+            torchDock.forEach { paintQuick(it, on, p) }
+            torchTiles.forEach { paintQuick(it, on, glass) }
         }
     }
 
-    private fun paintQuick(v: android.widget.ImageView, on: Boolean) {
-        v.background = ripple(if (on) p.accent else p.field, dp(24).toFloat(), p.dark)
+    private fun paintQuick(v: android.widget.ImageView, on: Boolean, p: Palette) {
+        v.background = ripple(if (on) p.accent else if (p === glass) p.card else p.field, dp(26).toFloat(), p.dark)
         v.imageTintList = tint(if (on) p.onAccent else p.text)
     }
 
-    private fun fillQuick(into: LinearLayout, torches: MutableList<android.widget.ImageView>) {
+    private fun fillQuick(into: LinearLayout, torches: MutableList<android.widget.ImageView>, p: Palette) {
+        val bare = p === glass
         fun panel(q: String, old: String) = Intent(if (Build.VERSION.SDK_INT >= 29) q else old)
         fun add(icon: Int, name: String, run: () -> Unit): android.widget.ImageView {
-            val b = icon(icon, p.text, name).apply { setPadding(dp(12), dp(12), dp(12), dp(12)); setOnClickListener { run() } }
-            paintQuick(b, false)
+            val b = icon(icon, p.text, name).apply { setPadding(dp(14), dp(14), dp(14), dp(14)); setOnClickListener { run() } }
+            paintQuick(b, false, p)
             into.addView(column {
                 gravity = Gravity.CENTER_HORIZONTAL
-                addView(b, lp(dp(48), dp(48)))
-                addView(label(name, 11, p.dim, Font.medium(context)), lp(WRAP, WRAP, t = dp(6)))
+                addView(b, lp(dp(52), dp(52)))
+                addView(label(name, Prefs.labelSize, if (bare) p.text else p.dim, Font.medium(context)).apply {
+                    if (bare && p.dark) setShadowLayer(dp(2.5).toFloat(), 0f, dp(.75).toFloat(), 0x59000000)
+                }, lp(WRAP, WRAP, t = dp(7)))
             }, lp(0, WRAP, 1f))
             return b
         }
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) {
-            torches += add(R.drawable.ic_torch, "Đèn pin") { toggleTorch() }.also { paintQuick(it, torchOn) }
+            torches += add(R.drawable.ic_torch, "Đèn pin") { toggleTorch() }.also { paintQuick(it, torchOn, p) }
         }
         add(R.drawable.ic_wifi, "Mạng") { open(panel("android.settings.panel.action.INTERNET_CONNECTIVITY", Settings.ACTION_WIFI_SETTINGS)) }
         add(R.drawable.ic_bluetooth, "Bluetooth") { open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         add(R.drawable.ic_volume, "Âm lượng") { open(panel("android.settings.panel.action.VOLUME", Settings.ACTION_SOUND_SETTINGS)) }
         add(R.drawable.ic_brightness, "Độ sáng") { open(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
-        add(R.drawable.ic_settings, "Cài đặt") { open(Intent(Settings.ACTION_SETTINGS)) }
+        // Năm nút cho thẳng cột với năm biểu tượng; máy không có đèn pin thì thay bằng Cài đặt
+        if (torches.isEmpty()) add(R.drawable.ic_settings, "Cài đặt") { open(Intent(Settings.ACTION_SETTINGS)) }
     }
 
     private fun toggleTorch() {
@@ -974,7 +1019,7 @@ class HomePanel(host: LauncherActivity, p: Palette) : Overlay(host, 0x59000000) 
         add(R.drawable.ic_settings, "Cài đặt Hiên") { host.openSettings() }
         addView(card, LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), host.insetBottom + dp(12)) })
         card.translationY = dp(60).toFloat()
-        card.animate().translationY(0f).setDuration(180).start()
+        card.animate().translationY(0f).setDuration(240).setInterpolator(EASE).start()
     }
 }
 

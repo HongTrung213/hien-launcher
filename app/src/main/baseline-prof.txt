@@ -1,0 +1,6 @@
+# Những lớp chạy ngay khi mở và khi vuốt: báo máy biên dịch sẵn thay vì thông dịch ở những lần dùng đầu
+HSPLcom/hien/launcher/**;->**(**)**
+Lcom/hien/launcher/**;
+HSPLandroidx/recyclerview/widget/**;->**(**)**
+Landroidx/recyclerview/widget/**;
+HSPLandroidx/core/graphics/ColorUtils;->**(**)**

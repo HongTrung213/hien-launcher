@@ -1,6 +1,5 @@
 package com.hien.launcher
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -13,7 +12,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -28,18 +26,32 @@ import kotlin.math.abs
 class Drawer(private val host: LauncherActivity, private val p: Palette) : LinearLayout(host) {
     private sealed class Row {
         class Head(val text: String) : Row()
+        object Line : Row()
         class App(val app: AppInfo) : Row()
         class Action(val text: String, val icon: Int, val run: () -> Unit) : Row()
     }
 
     private val rows = mutableListOf<Row>()
+    /** Vị trí của ứng dụng đầu tiên ứng với mỗi chữ cái. */
+    private val starts = LinkedHashMap<String, Int>()
+    private var shownRecent: List<String>? = null
     private val list = RecyclerView(host)
     private val field = EditText(host)
     private val clear = host.iconButton(R.drawable.ic_close, p.dim, "Xóa chữ đang tìm", p.dark) { field.setText("") }
     private val letters = LetterBar(host, p) { jump(it) }
     private val adapter = Adapter()
     private val cols = if (Prefs.drawerList) 1 else Prefs.drawerCols
-    private var anim: ValueAnimator? = null
+    private val glide = Glide { move(it) }
+    private val back = android.graphics.drawable.GradientDrawable()
+    private var rounded = false
+
+    /** Bo góc trên trong lúc trượt; mở hết thì vuông để kín mép màn hình. */
+    private fun corners(on: Boolean) {
+        if (rounded == on) return
+        rounded = on
+        val r = if (on) dp(28).toFloat() else 0f
+        back.cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+    }
 
     /** 0 là đóng, 1 là mở hết. */
     var progress = 0f
@@ -49,14 +61,16 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 255 * Prefs.drawerAlpha / 100))
+        back.setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 255 * Prefs.drawerAlpha / 100))
+        background = back
+        corners(true)
         isClickable = true
         visibility = INVISIBLE
 
         val bar = host.row {
-            background = round(p.card, dp(26).toFloat())
+            background = round(p.field, dp(26).toFloat())
             setPadding(dp(16), 0, dp(4), 0)
-            addView(host.icon(R.drawable.ic_search, p.accent), lp(dp(22), dp(22), r = dp(10)))
+            addView(host.icon(R.drawable.ic_search, p.dim), lp(dp(22), dp(22), r = dp(12)))
             addView(field, lp(0, MATCH, 1f))
             addView(clear, lp(dp(48), dp(48)))
         }
@@ -77,7 +91,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 override fun afterTextChanged(s: Editable?) = refresh()
             })
         }
-        addView(bar, lp(MATCH, dp(52), l = dp(16), t = dp(10), r = dp(16), b = dp(6)))
+        addView(bar, lp(MATCH, dp(52), l = dp(16), t = dp(12), r = dp(16), b = dp(8)))
 
         list.layoutManager = GridLayoutManager(host, cols).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -86,6 +100,9 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         }
         list.adapter = adapter
         list.itemAnimator = null
+        list.setHasFixedSize(true)
+        list.setItemViewCacheSize(cols * 3)
+        list.recycledViewPool.setMaxRecycledViews(1, cols * 10)
         list.clipToPadding = false
         list.setPadding(dp(8), 0, dp(4), dp(24))
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -107,24 +124,31 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         letters.setPadding(0, dp(8), dp(4), bottom + dp(8))
     }
 
+    /** Danh sách đang hiện có còn đúng không. Dựng lại lúc bắt đầu vuốt sẽ làm khựng khung hình đầu, nên chỉ làm khi cần. */
+    private fun recents() = if (Prefs.drawerRecent && !Prefs.drawerList) Usage.recent(cols).takeIf { it.size == cols }.orEmpty() else emptyList()
+
+    fun freshen() {
+        if (field.text.isNotEmpty()) field.setText("") else if (recents().map { it.key } != shownRecent) refresh()
+    }
+
     fun refresh() {
         val q = VietText.plain(field.text.toString())
         val raw = field.text.toString().trim()
         rows.clear()
+        starts.clear()
         clear.visibility = if (field.text.isEmpty()) INVISIBLE else VISIBLE
         if (raw.isEmpty()) {
-            if (Prefs.drawerRecent && !Prefs.drawerList) {
-                val r = Usage.recent(cols)
-                if (r.size == cols) {
-                    rows += Row.Head("Mở gần đây")
-                    r.mapTo(rows) { Row.App(it) }
-                }
+            val r = recents()
+            shownRecent = r.map { it.key }
+            if (r.isNotEmpty()) {
+                rows += Row.Head("Mở gần đây")
+                r.mapTo(rows) { Row.App(it) }
+                rows += Row.Line
             }
-            var last = ""
             for (a in Apps.visible()) {
-                if (a.letter != last) {
-                    last = a.letter
-                    rows += Row.Head(last)
+                if (a.letter !in starts) {
+                    starts[a.letter] = rows.size
+                    if (Prefs.drawerList) rows += Row.Head(a.letter)
                 }
                 rows += Row.App(a)
             }
@@ -142,7 +166,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             }
         }
         letters.visibility = if (raw.isEmpty()) VISIBLE else GONE
-        letters.letters = rows.mapNotNull { (it as? Row.Head)?.text }.filter { it.length == 1 }
+        letters.letters = starts.keys.toList()
         adapter.notifyDataSetChanged()
         if (raw.isNotEmpty()) list.scrollToPosition(0)
         post { markLetter() }
@@ -153,7 +177,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     }
 
     private fun runFirst() {
-        when (val r = rows.firstOrNull { it !is Row.Head }) {
+        when (val r = rows.firstOrNull { it is Row.App || it is Row.Action }) {
             is Row.App -> Apps.launch(null, r.app.key)
             is Row.Action -> r.run()
             else -> {}
@@ -161,19 +185,19 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     }
 
     private fun jump(l: String) {
-        val i = rows.indexOfFirst { it is Row.Head && it.text == l }
-        if (i >= 0) (list.layoutManager as GridLayoutManager).scrollToPositionWithOffset(i, 0)
+        val i = starts[l] ?: return
+        (list.layoutManager as GridLayoutManager).scrollToPositionWithOffset(i, 0)
     }
 
     private fun markLetter() {
         val first = (list.layoutManager as GridLayoutManager).findFirstVisibleItemPosition()
         if (first < 0) return
-        letters.current = (first downTo 0).firstNotNullOfOrNull { i -> (rows.getOrNull(i) as? Row.Head)?.text?.takeIf { it.length == 1 } } ?: ""
+        letters.current = starts.entries.lastOrNull { it.value <= first }?.key ?: ""
     }
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = rows.size
-        override fun getItemViewType(i: Int) = when (rows[i]) { is Row.Head -> 0; is Row.App -> 1; is Row.Action -> 2 }
+        override fun getItemViewType(i: Int) = when (rows[i]) { is Row.Head -> 0; is Row.App -> 1; is Row.Action -> 2; is Row.Line -> 3 }
 
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val v: View = when {
@@ -182,9 +206,13 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
                     androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
                 }
+                type == 3 -> View(host).apply {
+                    background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.ColorDrawable(p.line), dp(12), dp(6), dp(12), dp(9))
+                    layoutParams = RecyclerView.LayoutParams(MATCH, dp(16))
+                }
                 type == 1 && !Prefs.drawerList -> BubbleView(host).apply {
-                    style(p.text, false, (dp(54) * Prefs.iconSize / 100f).toInt(), true)
-                    layoutParams = RecyclerView.LayoutParams(MATCH, iconPx + dp(38))
+                    style(p.text, false, IconCache.sizeFor(cols), true)
+                    layoutParams = RecyclerView.LayoutParams(MATCH, iconPx + dp(44))
                 }
                 else -> host.row {
                     setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -215,6 +243,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     v.setOnClickListener { Apps.launch(it, r.app.key) }
                     v.setOnLongClickListener { host.lift(it, Item(Type.APP, r.app.key, r.app.label), Source.DRAWER); true }
                 }
+                is Row.Line -> {}
                 is Row.Action -> {
                     val g = v as ViewGroup
                     val img = g.getChildAt(0) as android.widget.ImageView
@@ -234,40 +263,43 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     fun move(v: Float) {
         progress = v.coerceIn(0f, 1f)
         visibility = if (progress > 0f) VISIBLE else INVISIBLE
-        translationY = (1 - progress) * height * .6f
-        alpha = (progress * 1.6f).coerceAtMost(1f)
+        translationY = (1 - progress) * height
+        corners(progress < 1f)
         onProgress(progress)
     }
 
     fun prepare() {
-        anim?.cancel()
+        glide.stop()
         if (!isOpen) {
-            if (field.text.isNotEmpty()) field.setText("") else refresh()
+            freshen()
             list.scrollToPosition(0)
         }
+        layer(true)
     }
 
-    fun settle(open: Boolean, animate: Boolean = true, search: Boolean = false) {
-        anim?.cancel()
+    fun settle(open: Boolean, animate: Boolean = true, search: Boolean = false, velocity: Float = 0f) {
+        glide.stop()
         if (!open) keyboard(false)
         val to = if (open) 1f else 0f
         fun end() {
             move(to)
+            layer(false)
             if (open && search) keyboard(true)
             if (!open && field.text.isNotEmpty()) field.setText("")
         }
         if (!animate || !isAttachedToWindow) return end()
-        var cancelled = false
-        anim = ValueAnimator.ofFloat(progress, to).apply {
-            duration = 240
-            interpolator = DecelerateInterpolator(2f)
-            addUpdateListener { move(it.animatedValue as Float) }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
-                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) end() }
-            })
-            start()
-        }
+        layer(true)
+        glide.start(progress, to, -velocity / height.coerceAtLeast(1), 16f) { end() }
+    }
+
+    /** Trong lúc trượt, cả ngăn là một ảnh trong bộ nhớ đồ họa. */
+    var onLayer: (Boolean) -> Unit = {}
+    private var layered = false
+    private fun layer(on: Boolean) {
+        if (layered == on) return
+        layered = on
+        setLayerType(if (on) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
+        onLayer(on)
     }
 
     private fun keyboard(show: Boolean) {
@@ -301,7 +333,8 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     dragging = true
                     downY += slop
                     fling.clear()
-                    anim?.cancel()
+                    glide.stop()
+                    layer(true)
                 }
             }
         }
@@ -318,7 +351,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 move(1 - ((e.rawY - downY) / height.coerceAtLeast(1)).coerceAtLeast(0f))
                 fling.compute()
                 val vy = fling.y
-                settle(vy < dp(500) && progress > .8f)
+                settle(vy < dp(500) && progress > .8f, velocity = vy)
                 fling.clear()
                 dragging = false
             }

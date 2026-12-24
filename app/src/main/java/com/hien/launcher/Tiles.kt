@@ -10,13 +10,13 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.core.graphics.ColorUtils
 import java.util.Calendar
 
 object Time {
     private val DAYS = arrayOf("Chủ Nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy")
     fun weekday(c: Calendar) = DAYS[c.get(Calendar.DAY_OF_WEEK) - 1]
     fun date(c: Calendar) = "${weekday(c)}, ${c.get(Calendar.DAY_OF_MONTH)} tháng ${c.get(Calendar.MONTH) + 1}"
+    fun both(c: Calendar) = "${weekday(c)} ${c.get(Calendar.DAY_OF_MONTH)}/${c.get(Calendar.MONTH) + 1}, âm lịch ${Lunar.of(c).short}"
     fun clock(ctx: Context, c: Calendar): String {
         val h = c.get(Calendar.HOUR_OF_DAY)
         val shown = if (DateFormat.is24HourFormat(ctx)) "%02d".format(h) else "${if (h % 12 == 0) 12 else h % 12}"
@@ -38,9 +38,9 @@ fun Context.open(i: Intent, fail: String = "Không có ứng dụng phù hợp")
 
 /** Đồng hồ lớn bên trái, thời tiết bên phải, dòng ngày dương và âm lịch bên dưới. */
 class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity: () -> Unit) : LinearLayout(ctx) {
-    private val time = ctx.label("", 52, color, Font.medium(ctx))
+    private val time = ctx.label("", 64, color, Font.light(ctx))
     private val date = ctx.label("", 15, color, Font.medium(ctx))
-    private val temp = ctx.label("", 26, color, Font.medium(ctx))
+    private val temp = ctx.label("", 30, color, Font.light(ctx))
     private val sky = ctx.label("", 13, color, Font.medium(ctx))
     private val skyIcon = ctx.icon(R.drawable.ic_partly, color)
     private val weather = LinearLayout(ctx)
@@ -50,7 +50,7 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         setPadding(dp(12), 0, dp(12), 0)
         val left = ctx.column {
             addView(time)
-            addView(date, lp(WRAP, WRAP, t = dp(2)))
+            addView(date, lp(WRAP, WRAP, l = dp(2)))
         }
         time.fontFeatureSettings = "tnum"
         time.setOnClickListener { ctx.open(Intent(AlarmClock.ACTION_SHOW_ALARMS), "Không tìm thấy ứng dụng đồng hồ") }
@@ -68,7 +68,7 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         weather.minimumHeight = dp(48)
         weather.setOnClickListener { pickCity() }
         addView(weather, lp(WRAP, WRAP, l = dp(8)))
-        if (shadow) for (v in listOf(time, date, temp, sky)) v.setShadowLayer(dp(5).toFloat(), 0f, dp(1).toFloat(), 0x80000000.toInt())
+        if (shadow) for (v in listOf(time, date, temp, sky)) v.setShadowLayer(dp(3).toFloat(), 0f, dp(.75).toFloat(), 0x4D000000)
         update()
     }
 
@@ -77,7 +77,7 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         super.onSizeChanged(w, h, ow, oh)
         val d = resources.displayMetrics.density
         post {
-            time.textSize = minOf(52f, h / d * .56f, w / d * .22f).coerceAtLeast(20f)
+            time.textSize = minOf(64f, h / d * .62f, w / d * .22f).coerceAtLeast(20f)
             date.textSize = if (h / d < 74 || w / d < 240) 12f else 15f
             weather.visibility = if (w / d < 240) View.GONE else View.VISIBLE
         }
@@ -86,7 +86,7 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
     fun update() {
         val c = Calendar.getInstance()
         time.text = Time.clock(context, c)
-        date.text = "${Time.date(c)}  ·  ${Lunar.of(c).short} âm"
+        date.text = Time.both(c)
         val w = Weather.now
         when {
             w != null -> {
@@ -112,13 +112,13 @@ class SearchTile(ctx: Context, p: Palette, click: () -> Unit) : FrameLayout(ctx)
     init {
         val bar = ctx.row {
             setPadding(dp(16), 0, dp(16), 0)
-            background = ctx.ripple(ColorUtils.setAlphaComponent(p.card, 0xE6), dp(26).toFloat(), p.dark)
-            addView(ctx.icon(R.drawable.ic_search, p.accent), lp(dp(22), dp(22), r = dp(12)))
+            background = ctx.ripple(p.card, dp(25).toFloat(), p.dark)
+            addView(ctx.icon(R.drawable.ic_search, p.text), lp(dp(22), dp(22), r = dp(12)))
             addView(ctx.label("Tìm ứng dụng hoặc trên web", 15, p.dim), lp(0, WRAP, 1f))
             setOnClickListener { click() }
             contentDescription = "Tìm ứng dụng hoặc trên web"
         }
-        addView(bar, LayoutParams(MATCH, dp(52), Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
+        addView(bar, LayoutParams(MATCH, dp(50), Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
     }
 }
 

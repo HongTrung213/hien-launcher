@@ -134,7 +134,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         for (i in 0 until 5) {
             val a = apps.getOrNull(i)
             val v = if (a == null) View(host) else BubbleView(host).apply {
-                style(p.text, false, dp(46), true)
+                style(p.text, false, dp(48), true)
                 bind(a)
                 setOnClickListener { Apps.launch(it, a.key) }
             }

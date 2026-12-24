@@ -2,11 +2,12 @@ package com.hien.launcher
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -18,55 +19,72 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import java.util.Calendar
 
-/** Màn hình chính thu nhỏ ở đầu trang cài đặt, vẽ bằng ứng dụng thật của người dùng và đổi ngay theo từng tùy chọn. */
+/** Màn hình chính thu nhỏ ở đầu trang cài đặt: nằm thẳng trên hình nền thật, vẽ bằng ứng dụng thật và đổi ngay theo từng tùy chọn. */
 @SuppressLint("ViewConstructor")
-class HomePreview(ctx: Context, private val p: Palette) : View(ctx) {
-    private val home: List<Item>
-    private val dock: List<Item>
+class HomePreview(ctx: Context) : View(ctx) {
+    private var p = Palette(ctx)
+    private var glass = Palette(ctx, onWall = true)
+    private var home = emptyList<Item>()
+    private var dock = emptyList<Item>()
     private val pics = HashMap<String, Bitmap>()
-    private val light = Palette.wallpaperIsLight(ctx)
+    private var light = false
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val search = ctx.getDrawable(R.drawable.ic_search)!!.mutate()
 
     init {
-        val all = LayoutStore(ctx).also { it.load() }.items
+        contentDescription = "Xem trước màn hình chính"
+        reload()
+    }
+
+    /** Bố cục, màu, hình dạng hay gói biểu tượng vừa đổi. */
+    fun reload() {
+        p = Palette(context)
+        glass = Palette(context, onWall = true)
+        light = Palette.wallpaperIsLight(context)
+        val all = LayoutStore(context).also { it.load() }.items
         fun real(l: List<Item>) = l.filter { it.type == Type.APP }.distinctBy { it.key }
         val low = real(all.filter { it.page == DOCK }.sortedWith(compareBy({ it.y }, { it.x })))
         val more = Apps.all.map { Item(Type.APP, it.key, it.label) }
         dock = (low + more).distinctBy { it.key }.take(7)
         home = (real(all.filter { it.page >= 0 }.sortedWith(compareBy({ it.page }, { it.y }, { it.x }))) + more).distinctBy { it.key }.take(14)
-        background = Palette.backdrop(ctx).apply { cornerRadius = dp(24).toFloat() }
-        clipToOutline = true
-        contentDescription = "Xem trước màn hình chính"
-        reload()
+        for (i in home + dock) IconCache.load(i) { pics[i.key] = it; invalidate() }
     }
 
-    /** Hình dạng, kiểu màu hay gói biểu tượng vừa đổi. */
-    fun reload() {
-        for (i in home + dock) IconCache.load(i) { pics[i.key] = it; invalidate() }
+    private val appsChanged: () -> Unit = { reload(); invalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        Apps.onChange += appsChanged
+    }
+
+    override fun onDetachedFromWindow() {
+        Apps.onChange -= appsChanged
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
-        val k = w / resources.displayMetrics.widthPixels
+        val k = w / resources.displayMetrics.widthPixels * .82f
         fun u(v: Number) = dp(v) * k
         val ink = if (light) 0xFF17202B.toInt() else -1
-        fun text(s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, bold: Boolean = false) {
+        fun text(s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align = Paint.Align.LEFT, face: android.graphics.Typeface = Font.medium(context)) {
             paint.color = color
             paint.textSize = size
             paint.textAlign = align
-            paint.typeface = if (bold) Font.bold(context) else Font.medium(context)
+            paint.typeface = face
+            if (!light) paint.setShadowLayer(u(3), 0f, u(.75), 0x4D000000)
             c.drawText(s, x, y, paint)
+            paint.clearShadowLayer()
         }
         val now = Calendar.getInstance()
-        text(Time.clock(context, now), u(22), u(56), u(42), ink)
-        text("${Time.date(now)}  ·  ${Lunar.of(now).short} âm", u(22), u(78), u(13), ink)
-        paint.color = ColorUtils.setAlphaComponent(p.card, 0xE6)
-        c.drawRoundRect(u(18), u(92), w - u(18), u(132), u(20), u(20), paint)
-        search.setTint(p.accent)
+        text(Time.clock(context, now), u(20), u(50), u(56), ink, face = Font.light(context))
+        text(Time.both(now), u(22), u(74), u(14), ink)
+        paint.color = glass.card
+        c.drawRoundRect(u(18), u(90), w - u(18), u(134), u(22), u(22), paint)
+        search.setTint(glass.text)
         search.setBounds(u(32).toInt(), u(102).toInt(), u(52).toInt(), u(122).toInt())
         search.draw(c)
-        text("Tìm ứng dụng hoặc trên web", u(64), u(117), u(13), p.dim)
+        text("Tìm ứng dụng hoặc trên web", u(64), u(117), u(14), glass.dim)
 
         // Dock
         val labels = Prefs.dockLabels
@@ -84,7 +102,7 @@ class HomePreview(ctx: Context, private val p: Palette) : View(ctx) {
         fun rowOf(list: List<Item>, cols: Int, y: Float, h: Float, name: Boolean, color: Int) {
             val edge = u(18)
             val cw = (w - 2 * edge) / cols
-            val s = minOf(u(56) * Prefs.iconSize / 100f, w / cols * .82f)
+            val s = IconCache.sizeFor(cols) * k
             val ts = resources.displayMetrics.scaledDensity * Prefs.labelSize * k
             val y0 = y + (h - s - if (name) ts + u(8) else 0f) / 2
             for ((i, a) in list.take(cols).withIndex()) {
@@ -103,7 +121,7 @@ class HomePreview(ctx: Context, private val p: Palette) : View(ctx) {
         // Các hàng ứng dụng lấp phần còn lại, đúng tỉ lệ hàng đang chọn
         val screen = resources.displayMetrics.heightPixels * k
         val rowH = ((screen - dockH - u(60)) / Prefs.rows).coerceAtLeast(u(60))
-        val from = u(140)
+        val from = u(142)
         val room = top - u(14) - from
         val n = (room / rowH).toInt().coerceIn(1, 2)
         for (r in 0 until n) rowOf(home.drop(r * Prefs.cols), Prefs.cols, from + r * rowH + (room - n * rowH).coerceAtLeast(0f) / 2, minOf(rowH, room), Prefs.labels, ink)
@@ -156,16 +174,18 @@ class Blocks(private val ctx: Context, private val p: Palette) {
                 addView(if (t == null) View(ctx) else ctx.column {
                     gravity = Gravity.CENTER_HORIZONTAL
                     val on = t.on == true
-                    background = ctx.ripple(if (on) p.accent else p.card, dp(20).toFloat(), p.dark)
-                    setPadding(dp(4), dp(14), dp(4), dp(10))
-                    addView(ctx.icon(t.icon, if (on) p.onAccent else p.accent), lp(dp(26), dp(26)))
-                    addView(ctx.label(t.name, 12, if (on) p.onAccent else p.text, Font.medium(ctx), 2).apply { gravity = Gravity.CENTER; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
+                    background = ctx.ripple(0, dp(20).toFloat(), p.dark)
+                    setPadding(dp(2), dp(6), dp(2), dp(6))
+                    addView(ctx.icon(t.icon, if (on) p.onAccent else p.text).apply {
+                        background = round(if (on) p.accent else p.field, dp(28).toFloat())
+                    }, lp(dp(56), dp(56)))
+                    addView(ctx.label(t.name, 13, p.text, Font.medium(ctx), 2).apply { gravity = Gravity.CENTER_HORIZONTAL; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
                     contentDescription = t.name
                     if (t.on != null) ViewCompat.setStateDescription(this, if (on) "Đang bật" else "Đang tắt")
                     setOnClickListener { t.run() }
                 }, lp(0, WRAP, 1f, l = dp(4), r = dp(4)))
             }
-        }, lp(MATCH, WRAP, b = dp(8)))
+        }, lp(MATCH, WRAP, b = dp(6)))
     }
 
     /** Hàng lựa chọn có hình; cái đang chọn có viền màu nhấn. */
@@ -177,7 +197,7 @@ class Blocks(private val ctx: Context, private val p: Palette) {
                 background = ctx.ripple(0, dp(16).toFloat(), p.dark)
                 setPadding(dp(2), dp(4), dp(2), dp(6))
                 addView(FrameLayout(ctx).apply {
-                    background = round(if (i == at) p.soft else p.ground, dp(16).toFloat(), p.accent, if (i == at) dp(2) else 0)
+                    background = round(if (i == at) p.soft else p.field, dp(16).toFloat(), p.accent, if (i == at) dp(2) else 0)
                     clipToOutline = true
                     addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
                 }, lp(MATCH, height))
@@ -212,11 +232,17 @@ class Blocks(private val ctx: Context, private val p: Palette) {
             addView(value)
         })
         addView(SeekBar(ctx).apply {
+            // Rãnh dày bo tròn và núm đứng, dễ nhắm ngón tay hơn thanh mảnh mặc định
+            fun bar(c: Int) = round(c, dp(8).toFloat())
+            progressDrawable = LayerDrawable(arrayOf(bar(p.field), ClipDrawable(bar(p.accent), Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+                for (i in 0..1) { setLayerHeight(i, dp(16)); setLayerGravity(i, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL) }
+            }
+            thumb = LayerDrawable(arrayOf(round(p.accent, dp(3).toFloat(), p.ground, dp(3)))).apply { setLayerSize(0, dp(12), dp(36)) }
+            splitTrack = false
             max = steps.lastIndex
             progress = steps.indices.minBy { kotlin.math.abs(steps[it] - now) }
-            progressTintList = ColorStateList.valueOf(p.accent)
-            thumbTintList = ColorStateList.valueOf(p.accent)
-            progressBackgroundTintList = ColorStateList.valueOf(p.dim)
             contentDescription = title
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, i: Int, user: Boolean) {
@@ -229,19 +255,30 @@ class Blocks(private val ctx: Context, private val p: Palette) {
         }, lp(MATCH, dp(44), l = -dp(8), r = -dp(8)))
     }
 
-    /** Dải tiện ích cuộn ngang. */
-    fun strip(list: List<Tile>) = HorizontalScrollView(ctx).apply {
+    /** Dải tiện ích cuộn ngang. [picture] trả về hình thật của tiện ích thứ i, gọi lần lượt sau khi trang đã hiện. */
+    fun strip(list: List<Tile>, picture: (Int, Int) -> Bitmap?) = HorizontalScrollView(ctx).apply {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
+        setPadding(dp(20), 0, dp(10), 0)
         addView(ctx.row {
-            for (t in list) addView(ctx.column {
-                background = ctx.ripple(p.card, dp(20).toFloat(), p.dark)
-                setPadding(dp(14), dp(14), dp(14), dp(12))
-                addView(ctx.icon(t.icon, p.accent), lp(dp(28), dp(28)))
-                addView(ctx.label(t.name, 13, p.text, Font.medium(ctx), 2).apply { minLines = 2; gravity = Gravity.BOTTOM }, lp(MATCH, WRAP, t = dp(12)))
+            list.forEachIndexed { i, t -> addView(ctx.column {
+                background = ctx.ripple(0, dp(20).toFloat(), p.dark)
+                val pic = ctx.icon(t.icon, p.text).apply { background = round(p.field, dp(20).toFloat()); clipToOutline = true }
+                addView(pic, lp(MATCH, dp(116)))
+                addView(ctx.label(t.name, 13, p.text, Font.medium(ctx), 2), lp(MATCH, WRAP, l = dp(4), t = dp(8), r = dp(4), b = dp(6)))
                 contentDescription = t.name
                 setOnClickListener { t.run() }
-            }, lp(dp(118), WRAP, r = dp(8)))
+                postDelayed({
+                    val b = if (isAttachedToWindow) picture(i, dp(152)) else null
+                    if (b != null) pic.run {
+                        imageTintList = null
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                        background = round(Palette.backdrop(ctx), dp(20).toFloat())
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setImageBitmap(b)
+                    }
+                }, 260L + 40 * i)
+            }, lp(dp(168), WRAP, r = dp(10))) }
         })
     }
 

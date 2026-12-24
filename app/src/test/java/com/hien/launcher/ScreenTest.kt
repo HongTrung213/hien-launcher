@@ -129,7 +129,7 @@ class ScreenTest {
         if (v is ViewGroup) for (i in 0 until v.childCount) yieldAll(all(v.getChildAt(i)))
     }
 
-    private inline fun <reified T : View> find(noinline test: (T) -> Boolean = { true }) = all().filterIsInstance<T>().last { it.isShown && test(it) }
+    private inline fun <reified T : View> find(noinline test: (T) -> Boolean = { true }) = all().filterIsInstance<T>().last { (it.isShown || it is Drawer) && test(it) }
     private fun bubble(s: String) = find<BubbleView> { it.text.toString() == s && on(it) }
     private fun on(v: View) = pos(v).let { it[0] >= 0 && it[0] < a.root.width && it[1] >= 0 && it[1] < a.root.height }
     private fun pos(v: View) = IntArray(2).also(v::getLocationInWindow)
@@ -428,14 +428,14 @@ class ScreenTest {
         val v = s.get().window.decorView
         fun text(t: String) = all(v).filterIsInstance<TextView>().first { it.text.toString() == t }
         fun press(t: String) { var x: View = text(t); while (!x.isClickable) x = x.parent as View; x.performClick(); settle() }
-        shot("30-cai-dat", v, false)
+        shot("30-cai-dat", v)
         for ((name, file) in listOf("Biểu tượng" to "31-bieu-tuong", "Màn hình chính" to "32-man-hinh", "Dock" to "33-dock", "Ngăn ứng dụng" to "34-ngan", "Cử chỉ và thông báo" to "35-cu-chi", "Sao lưu và thông tin" to "36-sao-luu")) {
             press(name)
-            shot(file, v, false)
+            shot(file, v)
             when (name) {
                 "Biểu tượng" -> { press("Tròn"); assertEquals("tron", Prefs.iconShape); press("Vuông bo"); assertEquals("bo", Prefs.iconShape) }
                 "Màn hình chính" -> { press("Mờ dần"); assertEquals("fade", Prefs.effect) }
-                "Dock" -> { press("Hai nấc"); assertTrue(Prefs.dockExpand); shot("33-dock-hai-nac", v, false); press("Có nền"); assertEquals(1, Prefs.dockRows); assertEquals(80, Prefs.dockAlpha); press("Đơn giản"); assertEquals(0, Prefs.dockAlpha) }
+                "Dock" -> { press("Hai nấc"); assertTrue(Prefs.dockExpand); shot("33-dock-hai-nac", v); press("Có nền"); assertEquals(1, Prefs.dockRows); assertEquals(80, Prefs.dockAlpha); press("Đơn giản"); assertEquals(0, Prefs.dockAlpha) }
             }
             s.get().onBackPressedDispatcher.onBackPressed()
             settle()
@@ -479,6 +479,32 @@ class ScreenTest {
         }
         println(seen.entries.joinToString("\n") { "KẸT ${it.key}: ${it.value.size} ${it.value.take(12)}" })
         assertTrue("$seen", seen.values.all { it.isEmpty() })
+    }
+
+    @Test fun `màu nhấn lấy từ hình nền luôn đọc rõ`() {
+        for (c in listOf(0xFFF2B5D4, 0xFF254A6B, 0xFFFFE600, 0xFF00FF66, 0xFF808080, 0xFF000000, 0xFFFFFFFF, 0xFF7A1010)) {
+            val a = Palette.seeded(listOf(c.toInt()))
+            assertTrue("sáng ${java.lang.Long.toHexString(c)}", androidx.core.graphics.ColorUtils.calculateContrast(a.light, -1) >= 4.5)
+            assertTrue("tối ${java.lang.Long.toHexString(c)}", androidx.core.graphics.ColorUtils.calculateContrast(a.dark, 0xFF1D232B.toInt()) >= 4.5)
+        }
+    }
+
+    @Test fun `mở ngăn ứng dụng không dựng lại danh sách khi chưa có gì đổi`() {
+        start()
+        val w = a.root.width / 2f
+        val h = a.root.height.toFloat()
+        val list = find<Drawer>().let { all(it).filterIsInstance<androidx.recyclerview.widget.RecyclerView>().first() }
+        var rebuilt = 0
+        list.adapter!!.registerAdapterDataObserver(object : androidx.recyclerview.widget.RecyclerView.AdapterDataObserver() { override fun onChanged() { rebuilt++ } })
+        repeat(2) {
+            swipe(w, h * .45f, w, h * .1f)
+            assertTrue(find<Drawer>().isOpen)
+            a.onBackPressedDispatcher.onBackPressed()
+            settle()
+        }
+        assertEquals(0, rebuilt)
+        assertEquals("trượt xong phải trả lại bộ nhớ đồ họa", View.LAYER_TYPE_NONE, find<Drawer>().layerType)
+        assertEquals(View.LAYER_TYPE_NONE, find<Workspace>().layerType)
     }
 
     @Test fun `kéo từ ngăn ứng dụng ra màn hình`() {
@@ -529,11 +555,11 @@ class ScreenTest {
         shot("11-toi-ngan-ung-dung")
         val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         settle()
-        shot("12-cai-dat-toi", s.get().window.decorView, false)
+        shot("12-cai-dat-toi", s.get().window.decorView)
         Prefs.set("theme", "light")
         val s2 = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         settle()
-        shot("13-cai-dat-sang", s2.get().window.decorView, false)
+        shot("13-cai-dat-sang", s2.get().window.decorView)
     }
 
     private fun swipeClose() {

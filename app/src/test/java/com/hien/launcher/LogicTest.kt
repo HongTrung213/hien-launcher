@@ -246,4 +246,20 @@ class LogicTest {
         val shadow = Fit.measure(picture { x, y -> if (x * x + y * y < .5) red else 0x20000000 }, 96)
         assertTrue(shadow.left > 10 && shadow.full)
     }
+
+    @Test fun `lò xo tới đích mà không vượt quá, dù vuốt mạnh hay nhẹ`() {
+        for (a in listOf(-1080f, 700f)) for (v in listOf(0f, 500f, 3000f, 20000f, -3000f)) {
+            val w = Glide.stiffness(a, v, 17f)
+            val u = if (v * a > 0) 0f else v.coerceIn(-w * Math.abs(a), w * Math.abs(a))
+            var last = Math.abs(a)
+            for (i in 0..100) {
+                val t = 9f / w * i / 100
+                val x = (a + (u + w * a) * t) * Math.exp(-w * t.toDouble())
+                assertTrue("vượt đích: $a $v $i", x * a >= -.01)
+                assertTrue("chạy lùi: $a $v $i", Math.abs(x) <= last + .01)
+                last = Math.abs(x).toFloat()
+            }
+            assertTrue("chưa tới: $a $v còn $last", last < Math.abs(a) * .002f)
+        }
+    }
 }

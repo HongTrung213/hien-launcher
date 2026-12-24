@@ -1,12 +1,10 @@
 package com.hien.launcher
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.core.graphics.ColorUtils
@@ -34,7 +32,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
     /** 0 là thu gọn, 1 là mở hết. */
     var progress = 0f
         private set
-    private var anim: ValueAnimator? = null
+    private val glide = Glide { apply(it) }
     val cell = dp(if (Prefs.dockLabels) 84 else 72)
     private val lip = dp(if (expandable) 18 else 8)
     val expanded get() = progress > .5f
@@ -45,6 +43,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
             val r = dp(26).toFloat()
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
+        isFocusable = false // bàn phím nhảy thẳng tới từng ứng dụng, không tô xám cả dock
         isClickable = true // chạm vào khoảng trống của dock không lọt xuống hình nền
         handle.addView(android.view.View(ctx).apply { background = round(ColorUtils.setAlphaComponent(p.dim, 0x99), dp(2).toFloat()) },
             FrameLayout.LayoutParams(dp(28), dp(4), Gravity.CENTER))
@@ -90,16 +89,11 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
 
     fun refresh() = apply(progress)
 
-    fun settle(open: Boolean, animate: Boolean = true) {
-        anim?.cancel()
+    fun settle(open: Boolean, animate: Boolean = true, velocity: Float = 0f) {
+        glide.stop()
         val to = if (open && expandable) 1f else 0f
-        if (!animate) return apply(to)
-        anim = ValueAnimator.ofFloat(progress, to).apply {
-            duration = 260
-            interpolator = DecelerateInterpolator(2f)
-            addUpdateListener { apply(it.animatedValue as Float) }
-            start()
-        }
+        if (!animate || !expandable) return apply(to)
+        glide.start(progress, to, -velocity / travel, 18f)
     }
 
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -134,7 +128,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
             return
         }
         dragging = true
-        anim?.cancel()
+        glide.stop()
         from = progress
         downY += if (dy > 0) slop else -slop
         parent.requestDisallowInterceptTouchEvent(true)
@@ -152,7 +146,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
                 val vy = fling.y
                 if (dragging) {
                     if (toDrawer) drawer.onSwipeUpEnd(vy)
-                    else settle(if (abs(vy) > dp(300)) vy < 0 else progress > .5f)
+                    else settle(if (abs(vy) > dp(300)) vy < 0 else progress > .5f, velocity = vy)
                 }
                 dragging = false
                 fling.clear()

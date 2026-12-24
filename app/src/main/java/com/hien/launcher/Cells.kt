@@ -8,40 +8,45 @@ import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.text.TextPaint
 import android.text.TextUtils
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 
-/** Biểu tượng kèm tên, dùng ở mọi nơi có ứng dụng. */
-class BubbleView(ctx: Context) : TextView(ctx) {
+/**
+ * Biểu tượng kèm tên, dùng ở mọi nơi có ứng dụng. Tự vẽ thay vì dựa vào TextView: gắn ứng dụng khác
+ * hay nhận biểu tượng vừa tải xong chỉ cần vẽ lại, không kéo theo một lượt dàn trang cả màn hình.
+ */
+class BubbleView(ctx: Context) : View(ctx) {
     var iconPx = 0
+        private set
     /** Nền thư mục: kính mờ trên hình nền, xám nhạt trên dock. */
     var folderColor = 0x73FFFFFF
+    var text = ""
+        private set
+    private var shown = ""
+    private var showLabel = true
+    private var picture: Bitmap? = null
+    private var folder: FolderDrawable? = null
     private var bound: String? = null
     private var counted: Item? = null
     private var badge = 0
-
-    init {
-        gravity = Gravity.CENTER_HORIZONTAL or Gravity.TOP
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        includeFontPadding = false
+    private val gap = dp(6)
+    private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+        textAlign = Paint.Align.CENTER
         typeface = Font.medium(ctx)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, Prefs.labelSize.toFloat())
-        compoundDrawablePadding = dp(6)
-        setPadding(dp(3), dp(4), dp(3), 0)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Prefs.labelSize.toFloat(), resources.displayMetrics)
     }
+    private val box = RectF()
 
     fun style(color: Int, shadow: Boolean, size: Int, showLabel: Boolean) {
-        setTextColor(if (showLabel) color else 0)
-        if (shadow && showLabel) setShadowLayer(dp(3).toFloat(), 0f, dp(.5).toFloat(), 0x99000000.toInt()) else setShadowLayer(0f, 0f, 0f, 0)
+        this.showLabel = showLabel
+        ink.color = color
+        if (shadow) ink.setShadowLayer(dp(2.5).toFloat(), 0f, dp(.75).toFloat(), 0x59000000) else ink.clearShadowLayer()
         iconPx = size
-        if (!showLabel) compoundDrawablePadding = 0
+        place()
     }
 
     /** Cập nhật chấm báo mà không phải dựng lại biểu tượng. */
@@ -51,73 +56,83 @@ class BubbleView(ctx: Context) : TextView(ctx) {
             badge = n
             invalidate()
         }
-        contentDescription = if (n > 0) "$text, $n thông báo" else text
+        val name = if (counted?.type == Type.FOLDER) "Thư mục $text" else text
+        contentDescription = if (n > 0) "$name, $n thông báo" else name
+    }
+
+    /** Căn biểu tượng và tên vào giữa ô theo chiều dọc. */
+    private fun place() {
+        val tall = iconPx + if (showLabel) gap + ink.fontMetrics.run { descent - ascent } else 0f
+        val top = ((height - tall) / 2).toInt().coerceAtLeast(0).toFloat()
+        val left = ((width - iconPx) / 2).toFloat()
+        box.set(left, top, left + iconPx, top + iconPx)
+        shown = if (!showLabel || width == 0) "" else TextUtils.ellipsize(text, ink, (width - dp(6)).toFloat(), TextUtils.TruncateAt.END).toString()
+        folder?.setBounds(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        place()
     }
 
     override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        if (badge == 0 || iconPx == 0) return
+        val b = picture
+        val f = folder
+        if (b != null) c.drawBitmap(b, null, box, ICON) else if (f != null) f.draw(c) else if (bound != null) {
+            BADGE.color = 0x22808080
+            c.drawRoundRect(box, iconPx * .235f, iconPx * .235f, BADGE)
+        }
+        if (shown.isNotEmpty()) c.drawText(shown, width / 2f, box.bottom + gap - ink.fontMetrics.ascent, ink)
+        if (badge == 0) return
         val number = Prefs.badges == "number"
         val r = if (number) dp(9).toFloat() else dp(6).toFloat()
-        val x = (width + iconPx) / 2f - r * .7f
-        val y = paddingTop + r * .7f
+        val x = box.right - r * .7f
+        val y = box.top + r * .7f
         BADGE.color = 0xFFD32F3D.toInt()
         c.drawCircle(x, y, r, BADGE)
         if (!number) return
         BADGE.color = -1
-        BADGE.textSize = r * 1.15f
+        BADGE.textSize = r * if (badge > 99) .85f else 1.15f
         BADGE.typeface = Font.bold(context)
-        if (badge > 99) BADGE.textSize = r * .85f
         c.drawText(if (badge > 99) "99+" else "$badge", x, y - (BADGE.ascent() + BADGE.descent()) / 2, BADGE)
     }
 
     private companion object {
         val BADGE = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+        val ICON = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     }
 
     fun bind(item: Item) {
         counted = item
-        text = item.title
-        contentDescription = item.title
-        if (item.type == Type.FOLDER) {
-            text = item.title.ifBlank { "Thư mục" }
-            contentDescription = "Thư mục $text"
-            bound = null
-            icon(FolderDrawable(item, this, folderColor))
-            refreshBadge()
-            val own = IconCache.idOf(item)
-            if (item.uid.isNotEmpty() && Custom.hasIcon(own)) {
-                bound = own
-                Exec.icons.execute { Custom.icon(own)?.let { b -> Exec.main.post { if (bound == own) icon(BitmapDrawable(resources, b)) } } }
-            }
-            return
-        }
+        picture = null
+        folder = null
         val id = IconCache.idOf(item)
         bound = id
-        if (IconCache.peek(id) == null) icon(round(0x22808080, iconPx * .28f))
-        IconCache.load(item) { if (bound == id) icon(BitmapDrawable(resources, it)) }
+        if (item.type == Type.FOLDER) {
+            text = item.title.ifBlank { "Thư mục" }
+            folder = FolderDrawable(item, this, folderColor)
+            if (item.uid.isNotEmpty() && Custom.hasIcon(id)) Exec.icons.execute { Custom.icon(id)?.let { b -> Exec.main.post { show(id, b) } } }
+        } else {
+            text = item.title
+            IconCache.load(item) { show(id, it) }
+        }
+        place()
         refreshBadge()
     }
 
     fun bind(app: AppInfo) = bind(Item(Type.APP, app.key, app.label))
 
-    private fun icon(d: Drawable) {
-        d.setBounds(0, 0, iconPx, iconPx)
-        setCompoundDrawables(null, d, null, null)
+    private fun show(id: String, b: Bitmap) {
+        if (bound != id) return
+        picture = b
+        invalidate()
     }
 
     override fun drawableStateChanged() {
         super.drawableStateChanged()
-        val s = if (isPressed) .93f else 1f
-        if (scaleX != s) animate().scaleX(s).scaleY(s).setDuration(90).start()
-    }
-
-    /** Căn biểu tượng và tên vào giữa ô theo chiều dọc. */
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        super.onSizeChanged(w, h, ow, oh)
-        val content = iconPx + compoundDrawablePadding + lineHeight
-        val top = ((h - content) / 2).coerceAtLeast(0)
-        if (paddingTop != top) post { setPadding(paddingLeft, top, paddingRight, 0) }
+        val s = if (isPressed) .92f else 1f
+        if (scaleX != s) animate().scaleX(s).scaleY(s).setDuration(if (isPressed) 80 else 180).start()
     }
 }
 
@@ -127,6 +142,7 @@ class FolderDrawable(folder: Item, private val host: View, private val back: Int
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     init {
+        // Ảnh có sẵn trong bộ nhớ được trả về ngay
         folder.children.take(4).forEachIndexed { i, c -> IconCache.load(c) { icons[i] = it; host.invalidate() } }
     }
 
@@ -173,6 +189,9 @@ class CellLayout(ctx: Context, var cols: Int, var rows: Int) : ViewGroup(ctx) {
     val cellW get() = (width - paddingLeft - paddingRight) / cols
     val cellH get() = if (fixedCell > 0) fixedCell else (height - paddingTop - paddingBottom) / rows
 
+    /** Mép trái của cột [i]. Chia từ tổng bề rộng để phần lẻ rải đều, cột cuối không bị hụt so với đồng hồ và thanh tìm kiếm. */
+    private fun edge(i: Int, w: Int = width) = paddingLeft + (w - paddingLeft - paddingRight) * i / cols
+
     fun add(v: View, item: Item) {
         v.detach()
         addView(v, LP(item))
@@ -184,18 +203,17 @@ class CellLayout(ctx: Context, var cols: Int, var rows: Int) : ViewGroup(ctx) {
         val w = MeasureSpec.getSize(ws)
         val h = if (fixedCell > 0) fixedCell * rows + paddingTop + paddingBottom else MeasureSpec.getSize(hs)
         setMeasuredDimension(w, h)
-        val cw = (w - paddingLeft - paddingRight) / cols
         val ch = if (fixedCell > 0) fixedCell else (h - paddingTop - paddingBottom) / rows
         for (i in 0 until childCount) getChildAt(i).let {
             val item = (it.layoutParams as LP).item
-            it.measure(MeasureSpec.makeMeasureSpec((cw * item.w).coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((ch * item.h).coerceAtLeast(0), MeasureSpec.EXACTLY))
+            it.measure(MeasureSpec.makeMeasureSpec((edge(item.x + item.w, w) - edge(item.x, w)).coerceAtLeast(0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((ch * item.h).coerceAtLeast(0), MeasureSpec.EXACTLY))
         }
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         for (i in 0 until childCount) getChildAt(i).let {
             val item = (it.layoutParams as LP).item
-            val x = paddingLeft + item.x * cellW
+            val x = edge(item.x)
             val y = paddingTop + item.y * cellH
             it.layout(x, y, x + it.measuredWidth, y + it.measuredHeight)
         }
@@ -224,9 +242,9 @@ class CellLayout(ctx: Context, var cols: Int, var rows: Int) : ViewGroup(ctx) {
         val t = target ?: return
         hint.color = if (targetOk) 0x59FFFFFF else 0x59FF5A4A
         val m = dp(4).toFloat()
-        val l = paddingLeft + t[0] * cellW + m
+        val l = edge(t[0]) + m
         val top = paddingTop + t[1] * cellH + m
-        c.drawRoundRect(l, top, l + t[2] * cellW - 2 * m, top + t[3] * cellH - 2 * m, dp(18).toFloat(), dp(18).toFloat(), hint)
+        c.drawRoundRect(l, top, edge(t[0] + t[2]) - m, top + t[3] * cellH - 2 * m, dp(18).toFloat(), dp(18).toFloat(), hint)
     }
 
     override fun checkLayoutParams(p: LayoutParams?) = p is LP

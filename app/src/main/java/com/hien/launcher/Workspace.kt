@@ -6,8 +6,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
-import android.widget.Scroller
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -30,7 +28,7 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
 
     private val slop = ViewConfiguration.get(ctx).scaledPagingTouchSlop
     private val minFling = ViewConfiguration.get(ctx).scaledMinimumFlingVelocity * 4
-    private val scroller = Scroller(ctx, DecelerateInterpolator(2.2f))
+    private val glide = Glide { scrollTo(it.roundToInt(), 0); notifyScroll() }
     private val fling = Fling()
     private var downX = 0f
     private var downY = 0f
@@ -62,31 +60,40 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
         val w = r - l
         for (i in 0 until childCount) getChildAt(i).layout(i * w, 0, (i + 1) * w, b - t)
         if (changed && w > 0) {
-            scroller.abortAnimation()
+            glide.stop()
             scrollTo(page * w, 0)
             notifyScroll()
+            layers(false)
         }
     }
 
-    fun setPage(p: Int, animate: Boolean) {
+    /** [velocity]: tốc độ cuộn lúc nhấc tay, điểm ảnh trên giây. */
+    fun setPage(p: Int, animate: Boolean, velocity: Float = 0f) {
         page = p.coerceIn(0, (childCount - 1).coerceAtLeast(0))
         val to = page * width
         if (animate && width > 0) {
-            scroller.startScroll(scrollX, 0, to - scrollX, 0, 380)
-            postInvalidateOnAnimation()
+            layers(true)
+            glide.start(scrollX.toFloat(), to.toFloat(), velocity) { layers(false) }
         } else {
-            scroller.abortAnimation()
+            glide.stop()
             scrollTo(to, 0)
             notifyScroll()
+            layers(false)
         }
     }
 
-    override fun computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            scrollTo(scroller.currX, 0)
-            notifyScroll()
-            postInvalidateOnAnimation()
-        }
+    /** Lúc đang trượt, mỗi trang là một ảnh có sẵn trong bộ nhớ đồ họa nên không phải vẽ lại từng biểu tượng. */
+    private var layered = false
+    private fun layers(on: Boolean) {
+        if (layered == on) return
+        layered = on
+        val type = if (on) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE
+        for (i in 0 until childCount) getChildAt(i).setLayerType(type, null)
+    }
+
+    override fun onViewAdded(child: View) {
+        super.onViewAdded(child)
+        child.setLayerType(if (layered) LAYER_TYPE_HARDWARE else LAYER_TYPE_NONE, null)
     }
 
     private fun notifyScroll() {
@@ -133,9 +140,12 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
         startScroll = scrollX
         mode = Mode.NONE
         fling.add(e)
-        if (!scroller.isFinished) {
-            scroller.abortAnimation()
-            mode = Mode.PAGE
+        if (glide.running) {
+            // Trang gần dừng hẳn thì cho chạm vào biểu tượng luôn, còn đang trôi thì giữ trang lại
+            if (abs(scrollX - glide.target) < dp(24)) setPage(page, false) else {
+                glide.stop()
+                mode = Mode.PAGE
+            }
         }
     }
 
@@ -146,6 +156,7 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
             mode = Mode.PAGE
             downX += if (dx > 0) slop else -slop
             startScroll = scrollX
+            layers(true)
         } else if (abs(dy) > slop && abs(dy) > abs(dx) * 1.3f) {
             mode = when {
                 hasFeed && page == 0 -> Mode.IGNORE
@@ -182,9 +193,9 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
                             vx > minFling -> kotlin.math.ceil(here).toInt() - 1
                             else -> here.roundToInt()
                         }
-                        setPage(to.coerceIn(page - 1, page + 1), true)
+                        setPage(to.coerceIn(page - 1, page + 1), true, if (cancelled) 0f else -vx)
                     }
-                    Mode.UP -> callback.onSwipeUpEnd(if (cancelled) 1f else vy)
+                    Mode.UP -> callback.onSwipeUpEnd(if (cancelled) 0f else vy)
                     Mode.DOWN -> if (!cancelled && (e.y - downY > dp(40) || vy > minFling)) callback.onSwipeDown()
                     else -> {}
                 }
@@ -210,6 +221,6 @@ class Workspace(ctx: Context) : ViewGroup(ctx) {
         super.requestChildFocus(child, focused)
         // Trình đọc màn hình hay bàn phím đưa tiêu điểm sang trang khác thì cuộn theo
         val i = indexOfChild(child)
-        if (i >= 0 && i != page && scroller.isFinished && mode == Mode.NONE) setPage(i, true)
+        if (i >= 0 && i != page && !glide.running && mode == Mode.NONE) setPage(i, true)
     }
 }

@@ -27,19 +27,33 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var frame: LinearLayout
     /** Trang đang mở; "" là trang đầu. */
     private var screen = ""
-    private var preview: HomePreview? = null
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = show(if (screen == "hidden") "drawer" else "")
     }
 
+    /** Phần trên trong suốt để thấy hình nền thật, phần dưới là tấm cài đặt bo góc. */
+    private lateinit var head: LinearLayout
+    private lateinit var sheet: FrameLayout
+    private var look: HomePreview? = null
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (!Palette.wallpaperIsLight(this)) window.setBackgroundDrawable(Scrim(this))
         frame = column()
+        head = column()
+        sheet = FrameLayout(this)
+        frame.addView(head, lp(MATCH, WRAP))
+        frame.addView(sheet, lp(MATCH, 0, 1f))
         setContentView(frame)
         ViewCompat.setOnApplyWindowInsetsListener(frame) { v, w ->
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(i.left, i.top, i.right, i.bottom)
+            v.setPadding(i.left, i.top, i.right, 0)
+            if (bottom != i.bottom) {
+                bottom = i.bottom
+                navBar()
+            }
+            (sheet.getChildAt(0) as? ViewGroup)?.getChildAt(0)?.let { it.setPadding(it.paddingLeft, it.paddingTop, it.paddingRight, bottom + dp(32)) }
             w
         }
         onBackPressedDispatcher.addCallback(this, back)
@@ -51,42 +65,73 @@ class SettingsActivity : ComponentActivity() {
         b.putString("screen", screen)
     }
 
+    private var fresh = true
     override fun onResume() {
         super.onResume()
-        if (screen != "hidden") main() // trạng thái launcher mặc định có thể vừa đổi
-    }
-
-    private fun page(title: String, up: () -> Unit) {
-        p = Palette(this)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(p.ground))
-        WindowCompat.getInsetsController(window, frame).apply {
-            isAppearanceLightStatusBars = !p.dark
-            isAppearanceLightNavigationBars = !p.dark
+        if (!fresh && screen != "hidden") { // hình nền hay launcher mặc định có thể vừa đổi
+            Palette.forget()
+            look?.reload()
+            main()
         }
-        frame.removeAllViews()
-        frame.addView(row {
-            addView(iconButton(R.drawable.ic_back, p.text, "Quay lại", p.dark) { up() }, lp(dp(48), dp(48)))
-            addView(label(title, 20, p.text, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
-        }, lp(MATCH, dp(56), l = dp(4), r = dp(16)))
+        fresh = false
     }
 
+    private var bottom = 0
     private val scrolls = HashMap<String, Int>()
     private var scroll: android.widget.ScrollView? = null
+    private var drawn: String? = null
+
+    private fun page(title: String, preview: Boolean, up: () -> Unit) {
+        p = Palette(this)
+        val ink = Palette(this, onWall = true).text
+        WindowCompat.getInsetsController(window, frame).apply {
+            isAppearanceLightStatusBars = Palette.wallpaperIsLight(this@SettingsActivity)
+            isAppearanceLightNavigationBars = !p.dark
+        }
+        sheet.background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(p.ground)
+            val r = dp(28).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        sheet.clipToOutline = true
+        navBar()
+        if (drawn == screen) return // vẫn trang này, chỉ có một lựa chọn vừa đổi
+        head.removeAllViews()
+        head.addView(row {
+            addView(iconButton(R.drawable.ic_back, ink, "Quay lại", p.dark) { up() }, lp(dp(48), dp(48)))
+            addView(label(title, 20, ink, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
+        }, lp(MATCH, dp(56), l = dp(4), r = dp(16)))
+        if (preview) {
+            val v = look ?: HomePreview(this).also { look = it }
+            v.detach()
+            v.setOnClickListener(if (screen.isEmpty()) View.OnClickListener { show("home") } else null)
+            v.isClickable = screen.isEmpty()
+            head.addView(v, lp(MATCH, minOf(dp(292), resources.displayMetrics.heightPixels * 39 / 100), b = dp(14)))
+        }
+    }
+
+    /** Máy dùng ba nút điều hướng: nút phải nằm trên nền chứ không lẫn vào chữ đang cuộn. */
+    @Suppress("DEPRECATION")
+    private fun navBar() {
+        window.navigationBarColor = if (bottom > dp(30)) androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xF2) else 0
+    }
 
     private fun show(to: String) {
         scroll?.let { scrolls[screen] = it.scrollY }
         if (to.isNotEmpty() && to != screen && screen.isEmpty()) scrolls.remove(to)
         screen = to
         render()
+        drawn = screen
     }
 
-    /** Vẽ lại trang đang mở, giữ nguyên chỗ đang cuộn. */
-    private fun main() = show(screen)
+    /** Vẽ lại trang đang mở, giữ nguyên chỗ đang cuộn và hình xem trước. */
+    private fun main() {
+        look?.invalidate()
+        show(screen)
+    }
 
     private fun render() {
         back.isEnabled = screen.isNotEmpty()
-        scroll = null
-        preview = null
         when (screen) {
             "" -> start()
             "icons" -> sub("Biểu tượng", true, ::icons)
@@ -100,21 +145,35 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun body(fill: (LinearLayout) -> Unit) {
-        val col = column { setPadding(dp(16), dp(4), dp(16), dp(32)) }
+        val col = column { setPadding(dp(20), dp(8), dp(20), bottom + dp(32)); clipToPadding = false }
         fill(col)
+        val s = scroll
+        if (drawn == screen && s != null) { // cùng trang: thay ruột, khung cuộn đứng yên
+            s.removeAllViews()
+            s.addView(col)
+            return
+        }
         val at = scrolls[screen] ?: 0
-        val s = android.widget.ScrollView(this).apply { addView(col); isVerticalScrollBarEnabled = false }
-        scroll = s
-        frame.addView(s, lp(MATCH, 0, 1f))
-        s.post { s.scrollTo(0, at) }
+        sheet.removeAllViews()
+        scroll = android.widget.ScrollView(this).apply {
+            addView(col)
+            isVerticalScrollBarEnabled = false
+            post { scrollTo(0, at) }
+        }
+        sheet.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        if (drawn != null) enter(scroll!!)
     }
 
-    private fun look(): View = HomePreview(this, p).also { preview = it }
+    /** Trang con đi vào từ phải, quay ra thì từ trái. */
+    private fun enter(v: View) {
+        v.alpha = 0f
+        v.translationX = dp(if (screen.isEmpty()) -28 else 28).toFloat()
+        v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(EASE).withLayer().start()
+    }
 
     /** Trang con; có hình xem trước thì hình nằm yên phía trên trong lúc cuộn. */
     private fun sub(title: String, look: Boolean, fill: (LinearLayout) -> Unit) {
-        page(title) { show("") }
-        if (look) frame.addView(look(), lp(MATCH, minOf(dp(300), resources.displayMetrics.heightPixels * 2 / 5), l = dp(16), t = dp(4), r = dp(16), b = dp(4)))
+        page(title, look) { show("") }
         body(fill)
     }
 
@@ -126,7 +185,7 @@ class SettingsActivity : ComponentActivity() {
     private fun flip(key: String, now: Boolean) { Prefs.set(key, !now); main() }
 
     private fun start() {
-        page("Cài đặt Hiên") { finish() }
+        page("Cài đặt Hiên", true) { finish() }
         val k = Blocks(this, p)
         body { col ->
             if (!isHome()) col.addView(column {
@@ -138,9 +197,7 @@ class SettingsActivity : ComponentActivity() {
                     background = ripple(p.onAccent, dp(22).toFloat(), p.dark)
                     setTextColor(p.accent)
                 }, lp(WRAP, dp(44)))
-            }, lp(MATCH, WRAP, t = dp(4), b = dp(12)))
-
-            col.addView(look().apply { setOnClickListener { show("home") } }, lp(MATCH, dp(304)))
+            }, lp(MATCH, WRAP, t = dp(12)))
 
             title(col, "Truy cập nhanh")
             col.addView(k.tiles(listOf(
@@ -148,19 +205,21 @@ class SettingsActivity : ComponentActivity() {
                 Blocks.Tile(R.drawable.ic_add_page, "Quản lý trang") { ask("pages") },
                 Blocks.Tile(R.drawable.ic_pack, "Gói biểu tượng") { choosePack() },
                 Blocks.Tile(R.drawable.ic_sunny, Prefs.city.ifEmpty { "Thời tiết" }) { chooseCity { main() } },
-                Blocks.Tile(R.drawable.ic_night, "Giao diện tối", p.dark) { recolor(); Prefs.set("theme", if (p.dark) "light" else "dark"); main() },
+                Blocks.Tile(R.drawable.ic_night, "Giao diện tối", p.dark) { Prefs.set("theme", if (p.dark) "light" else "dark"); recolor() },
                 Blocks.Tile(R.drawable.ic_lock, "Khóa bố cục", Prefs.locked) { flip("locked", Prefs.locked) },
                 Blocks.Tile(R.drawable.ic_page, "Bảng tin", Prefs.feed) { flip("feed", Prefs.feed) },
                 Blocks.Tile(R.drawable.ic_badge, "Chấm báo", Prefs.badges != "none" && Badges.allowed(this)) { chooseBadges() },
-            )), lp(MATCH, WRAP, l = -dp(4), r = -dp(4)))
+            )), lp(MATCH, WRAP, l = -dp(8), r = -dp(8)))
 
             title(col, "Thêm tiện ích")
             col.addView(k.strip(Builtin.entries.map { b -> Blocks.Tile(b.icon, b.title) { ask(b.name) } } +
-                Blocks.Tile(R.drawable.ic_widgets, "Tất cả tiện ích") { ask("widgets") }), lp(MATCH, WRAP))
+                Blocks.Tile(R.drawable.ic_widgets, "Tất cả tiện ích") { ask("widgets") }) { i, w ->
+                Builtin.entries.getOrNull(i)?.let { LauncherActivity.current?.tilePicture(it, w) }
+            }, lp(MATCH, WRAP, l = -dp(20), r = -dp(20)))
 
             section(col, "Màu sắc") {
                 val modes = listOf("system" to "Theo máy", "light" to "Sáng", "dark" to "Tối")
-                addView(k.chips(modes.map { it.second }, modes.indexOfFirst { it.first == Prefs.theme }) { recolor(); Prefs.set("theme", modes[it].first); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(4)))
+                addView(k.chips(modes.map { it.second }, modes.indexOfFirst { it.first == Prefs.theme }) { Prefs.set("theme", modes[it].first); recolor() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(4)))
                 accents()
             }
             section(col, "Tùy chỉnh") {
@@ -175,9 +234,13 @@ class SettingsActivity : ComponentActivity() {
     }
 
     /** Biểu tượng đơn sắc ăn theo màu, nên đổi màu là phải vẽ lại. */
-    private fun recolor() { if (Prefs.iconStyle == "don_sac") IconCache.clear() }
+    private fun recolor() {
+        if (Prefs.iconStyle == "don_sac") IconCache.clear()
+        look?.reload()
+        main()
+    }
 
-    private fun live(key: String, v: Int) { Prefs.set(key, v); preview?.invalidate() }
+    private fun live(key: String, v: Int) { Prefs.set(key, v); look?.invalidate() }
 
     private fun icons(col: LinearLayout) {
         val k = Blocks(this, p)
@@ -191,13 +254,13 @@ class SettingsActivity : ComponentActivity() {
         section(col, "Hình dạng") {
             val all = listOf("bo" to "Vuông bo", "mem" to "Bo mềm", "vuong" to "Vuông", "tron" to "Tròn", "he_thong" to "Gốc")
             addView(k.pictures(all.map { drawn(it.first, "goc") to it.second }, all.indexOfFirst { it.first == Prefs.iconShape }, dp(58)) {
-                Prefs.set("iconShape", all[it].first); IconCache.clear(); main()
+                Prefs.set("iconShape", all[it].first); IconCache.clear(); look?.reload(); main()
             }, lp(MATCH, WRAP, t = dp(8)))
         }
         section(col, "Màu") {
             val all = listOf("goc" to "Màu gốc", "don_sac" to "Đơn sắc")
             addView(k.pictures(all.map { drawn(Prefs.iconShape, it.first) to it.second }, all.indexOfFirst { it.first == Prefs.iconStyle }, dp(64)) {
-                Prefs.set("iconStyle", all[it].first); IconCache.clear(); main()
+                Prefs.set("iconStyle", all[it].first); IconCache.clear(); look?.reload(); main()
             }, lp(MATCH, WRAP, t = dp(8)))
             line(R.drawable.ic_pack, "Gói biểu tượng", packName()) { choosePack() }
             line(R.drawable.ic_edit, "Đổi từng ứng dụng", "Nhấn giữ ứng dụng ngoài màn hình chính, chọn Đổi biểu tượng và tên") { ask("home") }
@@ -288,21 +351,17 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    private fun title(col: LinearLayout, s: String) = col.addView(label(s, 14, p.accent, Font.bold(this)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(MATCH, WRAP, l = dp(6), t = dp(22), b = dp(8)))
+    private fun title(col: LinearLayout, s: String) = col.addView(label(s, 17, p.text, Font.bold(this)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(MATCH, WRAP, t = dp(if (col.childCount == 0) 16 else 26), b = dp(12)))
 
     private fun section(col: LinearLayout, title: String, fill: LinearLayout.() -> Unit) {
         title(col, title)
-        col.addView(column {
-            background = round(p.card, dp(22).toFloat())
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            fill()
-        }, lp(MATCH, WRAP))
+        col.addView(column(fill), lp(MATCH, WRAP, l = -dp(12), r = -dp(12)))
     }
 
     private fun LinearLayout.line(icon: Int, title: String, sub: String?, end: View? = null, click: () -> Unit): View {
         val r = context.row {
             minimumHeight = dp(60)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             background = context.ripple(0, dp(18).toFloat(), p.dark)
             addView(context.icon(icon, p.dim), lp(dp(24), dp(24), r = dp(16)))
             addView(context.column {
@@ -374,31 +433,40 @@ class SettingsActivity : ComponentActivity() {
             Prefs.set("iconPack", if (it == 0) "" else packs[it - 1].first)
             IconPack.forget()
             IconCache.clear()
+            look?.reload()
             main()
         }
     }
 
     private fun LinearLayout.accents() {
-        addView(context.label("Màu nhấn: ${Palette.ACCENTS[Prefs.accent].name}", 16, p.text), lp(MATCH, WRAP, l = dp(16), t = dp(12)))
+        val auto = Palette.auto(context)
+        val name = (Palette.ACCENTS.getOrNull(Prefs.accent) ?: auto).name
+        addView(context.label("Màu nhấn: ${name.lowercase(VI)}", 16, p.text), lp(MATCH, WRAP, l = dp(12), t = dp(16)))
         addView(context.row {
-            Palette.ACCENTS.forEachIndexed { i, a ->
-                val c = if (p.dark) a.dark else a.light
+            for (i in listOf(Palette.AUTO) + Palette.ACCENTS.indices) {
+                val a = Palette.ACCENTS.getOrNull(i) ?: auto
+                val on = i == Prefs.accent
                 addView(FrameLayout(context).apply {
-                    contentDescription = "Màu ${a.name}" + if (i == Prefs.accent) ", đang chọn" else ""
-                    addView(View(context).apply { background = round(c, dp(16).toFloat()) }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
-                    if (i == Prefs.accent) addView(context.icon(R.drawable.ic_check, p.onAccent), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-                    setOnClickListener { Prefs.set("accent", i); recolor(); main() }
-                }, lp(0, dp(48), 1f))
+                    contentDescription = "Màu ${a.name.lowercase(VI)}" + if (on) ", đang chọn" else ""
+                    if (on) addView(View(context).apply { background = round(0, dp(21).toFloat(), if (p.dark) a.dark else a.light, dp(2)) }, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER))
+                    addView(View(context).apply { background = round(if (p.dark) a.dark else a.light, dp(17).toFloat()) }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+                    // Màu lấy từ hình nền thì có hình nền bên trong
+                    if (i == Palette.AUTO) addView(context.icon(R.drawable.ic_wallpaper, p.onAccent), FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER))
+                    else if (on) addView(context.icon(R.drawable.ic_check, p.onAccent), FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+                    setOnClickListener { Prefs.set("accent", i); recolor() }
+                }, lp(0, dp(52), 1f))
             }
-        }, lp(MATCH, WRAP, l = dp(8), r = dp(8), b = dp(6)))
+        }, lp(MATCH, WRAP, l = dp(4), t = dp(4), r = dp(4)))
     }
 
     // Ứng dụng ẩn
 
     @SuppressLint("NotifyDataSetChanged")
     private fun hiddenApps() {
-        page("Ứng dụng ẩn") { show("drawer") }
-        frame.addView(label("Ứng dụng được đánh dấu sẽ không hiện trong ngăn ứng dụng. Gõ đủ tên khi tìm kiếm vẫn mở được.", 14, p.dim, lines = 4), lp(MATCH, WRAP, l = dp(20), r = dp(20), b = dp(8)))
+        page("Ứng dụng ẩn", false) { show("drawer") }
+        scroll = null
+        val col = column()
+        col.addView(label("Ứng dụng được đánh dấu sẽ không hiện trong ngăn ứng dụng. Gõ đủ tên khi tìm kiếm vẫn mở được.", 14, p.dim, lines = 4), lp(MATCH, WRAP, l = dp(20), t = dp(20), r = dp(20), b = dp(8)))
         val apps = Apps.all
         val list = RecyclerView(this)
         list.layoutManager = LinearLayoutManager(this)
@@ -432,7 +500,12 @@ class SettingsActivity : ComponentActivity() {
             }
         }
         list.itemAnimator = null
-        frame.addView(list, lp(MATCH, 0, 1f))
+        list.clipToPadding = false
+        list.setPadding(0, 0, 0, bottom + dp(16))
+        col.addView(list, lp(MATCH, 0, 1f))
+        sheet.removeAllViews()
+        sheet.addView(col, FrameLayout.LayoutParams(MATCH, MATCH))
+        enter(col)
     }
 
     // Nhật ký lỗi
@@ -476,7 +549,7 @@ class SettingsActivity : ComponentActivity() {
             Backup.restore(this, text)
         } != null
         Exec.main.post {
-            if (ok) IconCache.clear()
+            if (ok) { IconCache.clear(); look?.reload(); drawn = null }
             toast(this, if (ok) "Đã khôi phục" else "Tệp này không phải bản sao lưu của Hiên")
             if (!isDestroyed) show("")
         }
