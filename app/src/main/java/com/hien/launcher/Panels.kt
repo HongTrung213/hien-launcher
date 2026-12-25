@@ -72,7 +72,7 @@ class TasksTile(private val host: LauncherActivity, private val p: Palette) : Pa
             }, lp(0, dp(38), 1f))
             if (t.at > 0 && !t.done) addView(host.label(Time.moment(host, t.at).removePrefix("Hôm nay "), 13, if (t.at < System.currentTimeMillis()) p.red else p.dim), lp(WRAP, WRAP, l = dp(8), r = dp(8)))
         })
-        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa", 13, p.dim).apply { setOnClickListener { host.openTab(Drawer.TASKS) } }, lp(WRAP, WRAP, t = dp(6)))
+        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa", 13, p.dim).apply { setOnClickListener { host.openBook("tasks") } }, lp(WRAP, WRAP, t = dp(6)))
     }
 }
 
@@ -87,7 +87,7 @@ class NotesTile(private val host: LauncherActivity, private val p: Palette) : Pa
             setPadding(dp(16), dp(2), dp(6), dp(8))
             addView(host.row {
                 addView(host.icon(R.drawable.ic_note, p.accent), lp(dp(20), dp(20), r = dp(10)))
-                addView(host.label("Ghi chú", 15, p.text, Font.bold(host)).apply { setOnClickListener { host.openTab(Drawer.NOTES) } }, lp(0, WRAP, 1f))
+                addView(host.label("Ghi chú", 15, p.text, Font.bold(host)).apply { setOnClickListener { host.openBook("notes") } }, lp(0, WRAP, 1f))
                 addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm ghi chú", p.dark) { host.editNote(null) }, lp(dp(48), dp(44)))
             })
             addView(list, lp(MATCH, 0, 1f))

@@ -25,10 +25,10 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private sealed class Row {
         class Head(val text: String) : Row()
         object Line : Row()
-        class App(val app: AppInfo, val small: Boolean) : Row()
+        /** [small] là ô trong lưới, còn lại là một dòng. [mark] là chữ cái đầu mục. */
+        class App(val app: AppInfo, val small: Boolean, val mark: String = "") : Row()
         /** Một hàng ứng dụng cùng chữ cái đầu; [mark] chỉ có ở hàng đầu tiên của chữ cái đó. */
         class Group(val mark: String, val apps: List<AppInfo>) : Row()
-        class Task(val task: Notebook.Task) : Row()
         class Person(val who: Finder.Person) : Row()
         class Action(val text: String, val icon: Int, val run: () -> Unit) : Row()
     }
@@ -42,15 +42,12 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private val clear = host.iconButton(R.drawable.ic_close, p.dim, "Xóa chữ đang tìm", p.dark) { field.setText("") }
     private val letters = LetterBar(host, p) { jump(it) }
     private val adapter = Adapter()
-    private val cols = if (Prefs.drawerList) 4 else Prefs.drawerCols
+    private val cols = Prefs.drawerCols
+    private val style = Prefs.drawerStyle
+    private val abc = style == "abc" || Prefs.drawerSort != "often"
+    private val bar = abc && Prefs.drawerLetters
+    private val room = resources.displayMetrics.widthPixels - dp(12) - if (bar) dp(28) else 0
     private val apps = host.row()
-    private val tasks = TaskPane(host, p)
-    private val notes = NotePane(host, p)
-    private val panes = listOf<View>(apps, tasks, notes)
-    private val tabs = host.row()
-    private var tab = APPS
-    /** Phần đang cuộn được, để vuốt xuống từ đầu danh sách là đóng ngăn. */
-    private val scroller: View get() = when (tab) { TASKS -> tasks.scroll; NOTES -> notes.scroll; else -> list }
     private val glide = Glide { move(it) }
     private val back = android.graphics.drawable.GradientDrawable()
     private var rounded = false
@@ -87,7 +84,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         }
         field.apply {
             background = null
-            hint = "Tìm ứng dụng, người, ghi chú"
+            hint = "Tìm ứng dụng hoặc người"
             setHintTextColor(p.dim)
             setTextColor(p.text)
             textSize = 16f
@@ -99,7 +96,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             onText { refresh() }
         }
         addView(bar, lp(MATCH, dp(52), l = dp(16), t = dp(12), r = dp(16), b = dp(8)))
-        addView(tabs, lp(MATCH, dp(44), l = dp(16), r = dp(16), b = dp(6)))
 
         list.layoutManager = GridLayoutManager(host, cols).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -121,46 +117,8 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         })
         apps.addView(list, lp(0, MATCH, 1f))
         apps.addView(letters, lp(dp(28), MATCH))
-        addView(FrameLayout(host).apply { for (v in panes) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }, lp(MATCH, 0, 1f))
-        show(APPS)
+        addView(apps, lp(MATCH, 0, 1f))
         refresh()
-    }
-
-    /** Chuyển thẻ; [slide] khác 0 thì trang mới trượt vào từ phía đó. */
-    fun show(to: Int, slide: Int = 0) {
-        tab = to
-        if (field.text.isNotEmpty()) field.setText("") // chữ đang tìm che mất thẻ
-        paint()
-        if (slide != 0 && isAttachedToWindow) panes[to].let { v ->
-            v.translationX = dp(48).toFloat() * slide
-            v.alpha = 0f
-            v.animate().translationX(0f).alpha(1f).setDuration(180).setInterpolator(EASE).withLayer().start()
-        }
-    }
-
-    private fun paint() {
-        val at = if (field.text.isEmpty()) tab else APPS
-        panes.forEachIndexed { i, v -> v.visibility = if (i == at) VISIBLE else GONE }
-        tabs.visibility = if (field.text.isEmpty()) VISIBLE else GONE
-        tabs.removeAllViews()
-        val open = Notebook.tasks.count { !it.done }
-        listOf("Ứng dụng", if (open > 0) "Nhắc việc $open" else "Nhắc việc", "Ghi chú").forEachIndexed { i, n ->
-            tabs.addView(host.label(n, 15, if (i == tab) p.accent else p.dim, if (i == tab) Font.bold(host) else Font.medium(host)).apply {
-                gravity = Gravity.CENTER
-                background = android.graphics.drawable.InsetDrawable(host.ripple(if (i == tab) p.soft else 0, dp(18).toFloat(), p.dark), 0, dp(4), 0, dp(4))
-                setPadding(dp(16), 0, dp(16), 0) // sau nền, vì nền có viền trong sẽ ghi đè khoảng cách
-                androidx.core.view.ViewCompat.setStateDescription(this, if (i == tab) "Đang chọn" else null)
-                setOnClickListener { if (i != tab) { keyboard(false); show(i, if (i > tab) 1 else -1) } }
-            }, lp(WRAP, MATCH, r = dp(4)))
-        }
-    }
-
-    /** Việc hoặc ghi chú vừa đổi ở đâu đó. */
-    fun fillBook() {
-        tasks.fill()
-        notes.fill()
-        paint()
-        if (field.text.isNotEmpty()) refresh()
     }
 
     private var bottomBar = 0
@@ -176,7 +134,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         bottomBar = bottom
         setPadding(0, top, 0, 0)
         list.setPadding(list.paddingLeft, 0, list.paddingRight, bottom + dp(24))
-        for (s in listOf(tasks.scroll, notes.scroll)) s.setPadding(if (s === tasks.scroll) dp(8) else 0, 0, if (s === tasks.scroll) dp(8) else 0, bottom + dp(24))
         letters.setPadding(0, dp(8), dp(4), bottom + dp(8))
     }
 
@@ -198,15 +155,16 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             shownRecent = r.map { it.key }
             if (r.isNotEmpty()) {
                 rows += Row.Head("Mở gần đây")
-                if (Prefs.drawerList) rows += Row.Group("", r) else r.mapTo(rows) { Row.App(it, true) }
+                if (style == "abc") rows += Row.Group("", r) else r.mapTo(rows) { Row.App(it, true) }
                 rows += Row.Line
             }
-            if (Prefs.drawerList) for ((l, same) in Apps.visible().groupBy { it.letter }) {
+            if (style == "abc") for ((l, same) in Apps.visible().groupBy { it.letter }) {
                 starts[l] = rows.size
                 same.chunked(cols).forEachIndexed { i, some -> rows += Row.Group(if (i == 0) l else "", some) }
-            } else for (a in Apps.visible()) {
-                if (a.letter !in starts) starts[a.letter] = rows.size
-                rows += Row.App(a, true)
+            } else for (a in sortedApps()) {
+                val first = abc && a.letter !in starts
+                if (first) starts[a.letter] = rows.size
+                rows += Row.App(a, style == "grid", if (first) a.letter else "")
             }
         } else {
             Sum.of(raw)?.let { r ->
@@ -220,7 +178,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             Apps.all.mapNotNull { a ->
                 val s = if (q.isEmpty()) -1 else VietText.score(a.plain, q)
                 if (s < 0 || (a.key in hidden && s != 0)) null else a to s
-            }.sortedBy { it.second }.mapTo(rows) { Row.App(it.first, !Prefs.drawerList) }
+            }.sortedBy { it.second }.mapTo(rows) { Row.App(it.first, style == "grid") }
             if (q.length > 1) {
                 Finder.load(host) { if (field.text.isNotEmpty()) refresh() }
                 Finder.find(q).mapTo(rows) { Row.Person(it) }
@@ -229,17 +187,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             val digits = raw.filter { it.isDigit() }
             if (digits.length in 8..15 && raw.all { it.isDigit() || it in "+ .-()" }) rows += Row.Action("Gọi $raw", R.drawable.ic_phone) { Finder.dial(host, raw) }
             if (rows.isEmpty()) rows += Row.Head("Không có ứng dụng nào tên “$raw”")
-            if (q.length > 1) {
-                Notebook.sortedTasks().filter { q in VietText.plain(it.text) }.take(4).mapTo(rows) { Row.Task(it) }
-                Notebook.sortedNotes().filter { q in VietText.plain(it.text) }.take(4).mapTo(rows) { n -> Row.Action(n.title, R.drawable.ic_note) { host.editNote(n) } }
-            }
-            val f = Phrase.read(raw)
-            rows += Row.Action(if (f.at > 0) "Nhắc “${f.text}” ${Time.moment(host, f.at).replaceFirstChar { it.lowercase(VI) }}" else "Thêm việc “$raw”", R.drawable.ic_tasks) {
-                field.setText("")
-                show(TASKS)
-                keyboard(false)
-                host.addTask(f)
-            }
             if (q.length > 1 && !Finder.allowed(host) && !Prefs.sp.getBoolean("noContacts", false)) rows += Row.Action("Tìm cả trong danh bạ", R.drawable.ic_contact) {
                 Prefs.set("noContacts", true) // chỉ mời một lần; đổi ý thì bật trong Cài đặt Hiên
                 host.requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), LauncherActivity.REQ_CONTACTS)
@@ -249,10 +196,9 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 host.open(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=" + Uri.encode(raw) + "&c=apps")), "Máy không có CH Play")
             }
         }
-        letters.visibility = if (raw.isEmpty()) VISIBLE else GONE
+        letters.visibility = if (bar && raw.isEmpty()) VISIBLE else GONE
         letters.letters = starts.keys.toList()
         adapter.notifyDataSetChanged()
-        paint()
         if (raw.isNotEmpty()) list.scrollToPosition(0)
         post { markLetter() }
     }
@@ -260,7 +206,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     fun contactsReady() { if (field.text.isNotEmpty()) refresh() }
 
     fun refreshBadges() {
-        for (i in 0 until list.childCount) list.getChildAt(i).let { v -> if (v is BubbleView) v.refreshBadge() else if (v is AppRow) v.badge() else if (v is GroupRow) v.badges() }
+        for (i in 0 until list.childCount) list.getChildAt(i).let { v -> if (v is BubbleView) v.refreshBadge() else if (v is AppRow) v.badge() else if (v is LetterRow) v.badges() }
     }
 
     private fun runFirst() {
@@ -285,7 +231,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = rows.size
-        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Task -> 5; is Row.Person -> 6; is Row.Group -> 7 }
+        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Person -> 6; is Row.Group -> 7 }
 
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val v: View = when {
@@ -298,14 +244,10 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     background = android.graphics.drawable.InsetDrawable(android.graphics.drawable.ColorDrawable(p.line), dp(12), dp(6), dp(12), dp(9))
                     layoutParams = RecyclerView.LayoutParams(MATCH, dp(16))
                 }
-                type == 4 -> AppRow()
+                type == 4 -> AppRow(host, p, style == "list" && abc)
                 type == 6 -> PersonRow()
-                type == 7 -> GroupRow()
-                type == 5 -> FrameLayout(host).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP) }
-                type == 1 -> BubbleView(host).apply {
-                    style(p.text, false, IconCache.sizeFor(cols), true)
-                    layoutParams = RecyclerView.LayoutParams(MATCH, iconPx + dp(44))
-                }
+                type == 7 -> LetterRow(host, p, room)
+                type == 1 -> gridCell(host, p, room).apply { layoutParams = RecyclerView.LayoutParams(MATCH, gridHeight(host, room)) }
                 else -> host.row {
                     setPadding(dp(12), dp(6), dp(12), dp(6))
                     background = host.ripple(0, dp(16).toFloat(), p.dark)
@@ -323,16 +265,15 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             when (val r = rows[i]) {
                 is Row.Head -> (v as android.widget.TextView).text = r.text
                 is Row.App -> {
-                    val grip = if (v is AppRow) v.apply { bind(r) }.icon else v.also { (it as BubbleView).bind(r.app) }
+                    val grip = if (v is AppRow) v.apply { bind(r.app, r.mark) }.icon else v.also { (it as BubbleView).bind(r.app) }
                     v.setOnClickListener { Apps.launch(grip, r.app.key) }
                     v.setOnLongClickListener { host.lift(grip, Item(Type.APP, r.app.key, r.app.label), Source.DRAWER); true }
                 }
-                is Row.Task -> (v as FrameLayout).run {
-                    removeAllViews()
-                    addView(host.taskRow(r.task, p))
-                }
                 is Row.Line -> {}
-                is Row.Group -> (v as GroupRow).bind(r)
+                is Row.Group -> (v as LetterRow).bind(r.mark, r.apps) { c, a ->
+                    c.setOnClickListener { Apps.launch(c, a.key) }
+                    c.setOnLongClickListener { host.lift(c, Item(Type.APP, a.key, a.label), Source.DRAWER); true }
+                }
                 is Row.Person -> (v as PersonRow).bind(r.who)
                 is Row.Action -> {
                     val g = v as ViewGroup
@@ -343,85 +284,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     v.setOnClickListener { r.run() }
                 }
             }
-        }
-    }
-
-    /** Chữ cái ở lề trái, bên cạnh là các ứng dụng bắt đầu bằng chữ đó. */
-    private inner class GroupRow : LinearLayout(host) {
-        private val size = IconCache.sizeFor(5)
-        private val mark = host.label("", 22, p.accent, Font.bold(host)).apply {
-            gravity = Gravity.CENTER
-            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
-        }
-        private val cells = List(cols) {
-            BubbleView(host).apply {
-                style(p.text, false, size, true)
-                twoLines = true
-            }
-        }
-
-        init {
-            isBaselineAligned = false
-            layoutParams = RecyclerView.LayoutParams(MATCH, cells[0].tallHeight(1))
-            addView(mark, lp(dp(36), size, t = dp(6)))
-            for (c in cells) addView(c, lp(0, MATCH, 1f))
-        }
-
-        fun bind(r: Row.Group) {
-            val room = (list.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))) - list.paddingLeft - list.paddingRight - dp(36)
-            val tall = cells[0].tallHeight(if (r.apps.any { cells[0].wraps(it.label, room / cols) }) 2 else 1)
-            if (layoutParams.height != tall) layoutParams = layoutParams.apply { height = tall }
-            mark.text = r.mark
-            mark.visibility = if (r.mark.isEmpty()) INVISIBLE else VISIBLE
-            cells.forEachIndexed { i, c ->
-                val a = r.apps.getOrNull(i)
-                c.visibility = if (a == null) INVISIBLE else VISIBLE
-                if (a == null) return@forEachIndexed
-                c.bind(a)
-                c.setOnClickListener { Apps.launch(c, a.key) }
-                c.setOnLongClickListener { host.lift(c, Item(Type.APP, a.key, a.label), Source.DRAWER); true }
-            }
-        }
-
-        fun badges() = cells.forEach { if (it.visibility == VISIBLE) it.refreshBadge() }
-    }
-
-    /** Một dòng ứng dụng trong kết quả tìm: biểu tượng, tên, số thông báo. */
-    private inner class AppRow : LinearLayout(host) {
-        val icon = android.widget.ImageView(host)
-        private val name = host.label("", 16, p.text)
-        private val count = host.label("", 12, p.onAccent, Font.bold(host)).apply {
-            gravity = Gravity.CENTER
-            minWidth = dp(22)
-            setPadding(dp(6), 0, dp(6), 0)
-            background = round(p.accent, dp(11).toFloat())
-        }
-        private var app: AppInfo? = null
-
-        init {
-            gravity = Gravity.CENTER_VERTICAL
-            background = host.ripple(0, dp(18).toFloat(), p.dark)
-            layoutParams = RecyclerView.LayoutParams(MATCH, dp(60))
-            addView(icon, lp(dp(44), dp(44), l = dp(12), r = dp(14)))
-            addView(name, lp(0, WRAP, 1f))
-            addView(count, lp(WRAP, dp(22), l = dp(8), r = dp(12)))
-        }
-
-        fun bind(r: Row.App) {
-            app = r.app
-            name.text = r.app.label
-            contentDescription = r.app.label
-            if (icon.tag != r.app.key) icon.setImageDrawable(null)
-            icon.tag = r.app.key
-            IconCache.load(r.app.key) { if (icon.tag == r.app.key) icon.setImageBitmap(it) }
-            badge()
-        }
-
-        fun badge() {
-            val a = app ?: return
-            val n = if (Prefs.badges == "none") 0 else Badges.of(Item(Type.APP, a.key))
-            count.visibility = if (n > 0) VISIBLE else GONE
-            if (n > 0) count.text = if (n > 99) "99+" else "$n"
         }
     }
 
@@ -474,7 +336,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     fun prepare() {
         glide.stop()
         if (!isOpen) {
-            if (tab != APPS) show(APPS)
             freshen()
             list.scrollToPosition(0)
         }
@@ -506,12 +367,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         onLayer(on)
     }
 
-    companion object {
-        const val APPS = 0
-        const val TASKS = 1
-        const val NOTES = 2
-    }
-
     private fun keyboard(show: Boolean) {
         val imm = host.getSystemService(InputMethodManager::class.java) ?: return
         if (show) {
@@ -528,8 +383,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private var downY = 0f
     private var dragging = false
     private var downInside = false
-    /** Đang vuốt ngang để sang thẻ khác. */
-    private var turning = false
     private val fling = Fling()
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -537,18 +390,13 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             MotionEvent.ACTION_DOWN -> {
                 downX = e.rawX
                 downY = e.rawY
-                downInside = e.y > (apps.parent as View).top
-                turning = false
+                downInside = e.y > apps.top
                 dragging = false
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.rawY - downY
-                val at = field.text.isEmpty()
-                val onList = (tab != APPS || e.x < letters.left) && downInside
-                val dx = e.rawX - downX
-                if (!dragging && !turning && at && downInside && abs(dx) > slop * 2 && abs(dx) > abs(dy) * 2 && (tab != APPS || e.x < letters.left)) turning = true
-                if (turning) return true
-                if (!dragging && dy > slop && dy > abs(e.rawX - downX) && onList && !(if (at) scroller else list).canScrollVertically(-1)) {
+                val onList = (letters.visibility != VISIBLE || e.x < letters.left) && downInside
+                if (!dragging && dy > slop && dy > abs(e.rawX - downX) && onList && !list.canScrollVertically(-1)) {
                     dragging = true
                     downY += slop
                     fling.clear()
@@ -562,14 +410,6 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (turning && e.actionMasked == MotionEvent.ACTION_UP) {
-            turning = false
-            val to = tab + if (e.rawX < downX) 1 else -1
-            if (to in APPS..NOTES && abs(e.rawX - downX) > dp(40)) {
-                keyboard(false)
-                show(to, to - tab)
-            }
-        }
         if (!dragging) return true
         fling.add(e, screen = true)
         when (e.actionMasked) {

@@ -28,6 +28,8 @@ class HomePreview(ctx: Context) : View(ctx) {
     private var dock = emptyList<Item>()
     private val pics = HashMap<String, Bitmap>()
     private var light = false
+    private var blocks = emptyList<Builtin>()
+    private var tile: Bitmap? = null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val search = ctx.getDrawable(R.drawable.ic_search)!!.mutate()
 
@@ -41,7 +43,9 @@ class HomePreview(ctx: Context) : View(ctx) {
         p = Palette(context)
         glass = Palette(context, onWall = true)
         light = Palette.wallpaperIsLight(context)
-        val all = LayoutStore(context).also { it.load() }.items
+        val all = LauncherActivity.current?.layout?.takeIf { it.isNotEmpty() } ?: LayoutStore(context).also { it.load() }.items
+        blocks = all.filter { it.type in Builtin.TYPES }.sortedWith(compareBy({ it.page }, { it.y })).mapNotNull { i -> Builtin.entries.find { it.type == i.type } }.distinct()
+        tile = blocks.firstOrNull { it != Builtin.CLOCK && it != Builtin.SEARCH }?.let { LauncherActivity.current?.tilePicture(it, resources.displayMetrics.widthPixels * 3 / 4) }
         fun real(l: List<Item>) = l.filter { it.type == Type.APP }.distinctBy { it.key }
         val low = real(all.filter { it.page == DOCK }.sortedWith(compareBy({ it.y }, { it.x })))
         val more = Apps.all.map { Item(Type.APP, it.key, it.label) }
@@ -77,15 +81,26 @@ class HomePreview(ctx: Context) : View(ctx) {
             paint.clearShadowLayer()
         }
         val now = Calendar.getInstance()
-        text(Time.clock(context, now), u(20), u(50), u(56), ink, face = Font.light(context))
-        text(Time.both(now), u(22), u(74), u(14), ink)
-        paint.color = glass.card
-        c.drawRoundRect(u(18), u(90), w - u(18), u(134), u(22), u(22), paint)
-        search.setTint(glass.text)
-        search.setBounds(u(32).toInt(), u(102).toInt(), u(52).toInt(), u(122).toInt())
-        search.draw(c)
-        text("Tìm ứng dụng hoặc trên web", u(64), u(117), u(14), glass.dim)
-
+        var y = u(8)
+        if (Builtin.CLOCK in blocks) {
+            val mid = Prefs.clockStyle == 1
+            val x = if (mid) w / 2 else u(20)
+            val align = if (mid) Paint.Align.CENTER else Paint.Align.LEFT
+            text(Time.clock(context, now), x, u(50), u(56), ink, align, if (Prefs.clockStyle == 2) Font.bold(context) else Font.light(context))
+            val sky = Weather.now?.takeIf { Prefs.clockWeather }?.let { "${it.temp}°" }.orEmpty()
+            text((if (Prefs.clockLunar) Time.both(now) else Time.date(now)) + if (mid && sky.isNotEmpty()) "   $sky" else "", if (mid) x else u(22), u(74), u(14), ink, align)
+            if (!mid && sky.isNotEmpty()) text(sky, w - u(20), u(36), u(28), ink, Paint.Align.RIGHT, Font.light(context))
+            y = u(90)
+        }
+        if (Builtin.SEARCH in blocks) {
+            paint.color = glass.card
+            c.drawRoundRect(u(18), y, w - u(18), y + u(44), u(22), u(22), paint)
+            search.setTint(glass.text)
+            search.setBounds(u(32).toInt(), (y + u(12)).toInt(), u(52).toInt(), (y + u(32)).toInt())
+            search.draw(c)
+            text("Tìm ứng dụng hoặc trên web", u(64), y + u(27), u(14), glass.dim)
+            y += u(52)
+        }
         // Dock
         val labels = Prefs.dockLabels
         val dockH = u((if (labels) 84 else 72) + if (Prefs.dockExpand) 18 else 8)
@@ -118,12 +133,23 @@ class HomePreview(ctx: Context) : View(ctx) {
         }
         rowOf(dock, Prefs.dockCols, top + u(if (Prefs.dockExpand) 18 else 8), u(if (labels) 84 else 72), labels, if (solid) p.text else ink)
 
+        tile?.let {
+            val tw = w - u(20)
+            val th = tw * it.height / it.width
+            paint.color = -1
+            c.save()
+            c.clipRect(0f, 0f, w, top - u(16)) // khối cao thì chỉ thấy phần trên, không đè lên dock
+            c.drawBitmap(it, null, RectF(u(10), y, u(10) + tw, y + th), paint)
+            c.restore()
+            y += th + u(4)
+        }
+
         // Các hàng ứng dụng lấp phần còn lại, đúng tỉ lệ hàng đang chọn
         val screen = resources.displayMetrics.heightPixels * k
         val rowH = ((screen - dockH - u(60)) / Prefs.rows).coerceAtLeast(u(60))
-        val from = u(142)
+        val from = y
         val room = top - u(14) - from
-        val n = (room / rowH).toInt().coerceIn(1, 2)
+        val n = if (room < u(60)) 0 else (room / rowH).toInt().coerceIn(1, 3)
         for (r in 0 until n) rowOf(home.drop(r * Prefs.cols), Prefs.cols, from + r * rowH + (room - n * rowH).coerceAtLeast(0f) / 2, minOf(rowH, room), Prefs.labels, ink)
         if (Prefs.dots) for (i in 0..2) {
             paint.color = ColorUtils.setAlphaComponent(ink, if (i == 0) 255 else 130)

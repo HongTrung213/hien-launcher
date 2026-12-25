@@ -38,9 +38,10 @@ fun Context.open(i: Intent, fail: String = "Không có ứng dụng phù hợp")
 
 /** Đồng hồ lớn bên trái, thời tiết bên phải, dòng ngày dương và âm lịch bên dưới. */
 class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity: () -> Unit) : LinearLayout(ctx) {
-    private val time = ctx.label("", 64, color, Font.light(ctx))
+    private val style = Prefs.clockStyle
+    private val time = ctx.label("", 64, color, if (style == 2) Font.bold(ctx) else Font.light(ctx))
     private val date = ctx.label("", 15, color, Font.medium(ctx))
-    private val temp = ctx.label("", 30, color, Font.light(ctx))
+    private val temp = ctx.label("", if (style == 1) 15 else 30, color, if (style == 1) Font.medium(ctx) else Font.light(ctx))
     private val sky = ctx.label("", 13, color, Font.medium(ctx))
     private val skyIcon = ctx.icon(R.drawable.ic_partly, color)
     private val weather = LinearLayout(ctx)
@@ -50,7 +51,15 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         setPadding(dp(12), 0, dp(12), 0)
         val left = ctx.column {
             addView(time)
-            addView(date, lp(WRAP, WRAP, l = dp(2)))
+            if (style != 1) addView(date, lp(WRAP, WRAP, l = dp(2))) else {
+                // Kiểu ở giữa: thời tiết nằm cùng dòng với ngày
+                gravity = Gravity.CENTER_HORIZONTAL
+                time.gravity = Gravity.CENTER_HORIZONTAL
+                addView(ctx.row {
+                    addView(date)
+                    addView(weather, lp(WRAP, WRAP, l = dp(12)))
+                }, lp(WRAP, WRAP))
+            }
         }
         time.fontFeatureSettings = "tnum"
         time.setOnClickListener { ctx.open(Intent(AlarmClock.ACTION_SHOW_ALARMS), "Không tìm thấy ứng dụng đồng hồ") }
@@ -59,15 +68,16 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         }
         addView(left, lp(0, WRAP, 1f))
         weather.orientation = VERTICAL
-        weather.gravity = Gravity.END
+        weather.gravity = if (style == 1) Gravity.CENTER else Gravity.END
+        val s = dp(if (style == 1) 18 else 28)
         weather.addView(ctx.row {
-            addView(skyIcon, lp(dp(28), dp(28), r = dp(6)))
+            addView(skyIcon, lp(s, s, r = dp(6)))
             addView(temp)
         }, lp(WRAP, WRAP))
-        weather.addView(sky, lp(WRAP, WRAP, t = dp(4)))
-        weather.minimumHeight = dp(48)
+        if (style != 1) weather.addView(sky, lp(WRAP, WRAP, t = dp(4)))
+        weather.minimumHeight = dp(if (style == 1) 32 else 48)
         weather.setOnClickListener { pickCity() }
-        addView(weather, lp(WRAP, WRAP, l = dp(8)))
+        if (style != 1) addView(weather, lp(WRAP, WRAP, l = dp(8)))
         if (shadow) for (v in listOf(time, date, temp, sky)) v.setShadowLayer(dp(3).toFloat(), 0f, dp(.75).toFloat(), 0x4D000000)
         update()
     }
@@ -79,14 +89,15 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         post {
             time.textSize = minOf(64f, h / d * .62f, w / d * .22f).coerceAtLeast(20f)
             date.textSize = if (h / d < 74 || w / d < 240) 12f else 15f
-            weather.visibility = if (w / d < 240) View.GONE else View.VISIBLE
+            weather.visibility = if (w / d < 240 || !Prefs.clockWeather) View.GONE else View.VISIBLE
         }
     }
 
     fun update() {
         val c = Calendar.getInstance()
         time.text = Time.clock(context, c)
-        date.text = Time.both(c)
+        date.text = if (Prefs.clockLunar) Time.both(c) else Time.date(c)
+        if (!Prefs.clockWeather) return
         val w = Weather.now
         when {
             w != null -> {

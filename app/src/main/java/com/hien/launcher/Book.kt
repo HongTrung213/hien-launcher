@@ -46,73 +46,29 @@ fun LauncherActivity.taskRow(t: Notebook.Task, p: Palette) = row {
     setOnClickListener { editTask(t) }
 }
 
-/** Thẻ Nhắc việc trong ngăn ứng dụng. */
+/** Danh sách việc trong thẻ Việc cần làm ở trang bên trái. */
 @SuppressLint("ViewConstructor")
 class TaskPane(private val host: LauncherActivity, private val p: Palette) : LinearLayout(host) {
     private val list = host.column()
-    val scroll = ScrollView(host).apply {
-        addView(list)
-        isVerticalScrollBarEnabled = false
-        clipToPadding = false
-    }
-    private val field = EditText(host)
-    private val hint = host.label("", 13, p.accent, Font.medium(host))
-    private var found: Phrase.Found? = null
 
     init {
         orientation = VERTICAL
-        field.apply {
-            background = null
-            this.hint = "Thêm việc, ví dụ: họp 15h mai"
-            setHintTextColor(p.dim)
-            setTextColor(p.text)
-            textSize = 16f
-            typeface = Font.regular(host)
-            setPadding(0, 0, 0, 0)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            setOnEditorActionListener { _, _, _ -> add(); true }
-            onText { read(it) }
-        }
-        addView(host.row {
-            background = round(p.card, dp(18).toFloat())
-            setPadding(dp(16), 0, dp(4), 0)
-            addView(field, lp(0, dp(52), 1f))
-            addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm việc", p.dark) { if (field.text.isBlank()) host.editTask(null) else add() }, lp(dp(48), dp(48)))
-        }, lp(MATCH, WRAP, l = dp(16), r = dp(16)))
-        addView(hint.apply { visibility = GONE }, lp(MATCH, WRAP, l = dp(32), t = dp(8), r = dp(32)))
-        addView(scroll, lp(MATCH, 0, 1f, t = dp(4)))
+        addView(slot(host, p, "Thêm việc, ví dụ: họp 15h mai", R.drawable.ic_add) { host.editTask(null) }, lp(MATCH, dp(48), r = dp(8)))
+        addView(list, lp(MATCH, WRAP))
         fill()
-    }
-
-    /** Cho thấy ngay giờ đọc được từ câu đang gõ. */
-    private fun read(s: String) {
-        val f = Phrase.read(s)
-        found = f
-        hint.visibility = if (f.at > 0) VISIBLE else GONE
-        if (f.at > 0) hint.text = "Sẽ nhắc ${Time.moment(host, f.at).replaceFirstChar { it.lowercase(VI) }}" + if (f.repeat == Repeat.NONE) "" else ", ${f.repeat.title.lowercase(VI)}"
-    }
-
-    private fun add() {
-        val s = field.text.toString()
-        if (s.isBlank()) return
-        val f = found ?: Phrase.read(s)
-        field.setText("")
-        host.addTask(f)
-        scroll.scrollTo(0, 0)
     }
 
     fun fill() {
         list.removeAllViews()
         val tasks = Notebook.sortedTasks()
-        if (tasks.isEmpty()) list.addView(empty(host, p, R.drawable.ic_tasks, "Chưa có việc nào", "Gõ việc kèm giờ, Hiên sẽ tự hiểu. Thử “đóng tiền điện 9h sáng mai” hoặc “cúng rằm hằng tháng”."))
+        if (tasks.isEmpty()) list.addView(tip(host, p, "Gõ việc kèm giờ, Hiên sẽ tự hiểu. Thử “đóng tiền điện 9h sáng mai” hoặc “cúng rằm hằng tháng”."))
         else if (tasks.any { it.ring > 0 } && Reminders.muted) list.addView(host.row {
             background = host.ripple(p.soft, dp(16).toFloat(), p.dark)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             addView(host.icon(R.drawable.ic_bell, p.accent), lp(dp(22), dp(22), r = dp(12)))
             addView(host.label("Thông báo đang tắt nên Hiên chưa nhắc được. Chạm để bật.", 14, p.text, lines = 3), lp(0, WRAP, 1f))
             setOnClickListener { Reminders.ask(host) }
-        }, lp(MATCH, WRAP, l = dp(8), t = dp(8), r = dp(8)))
+        }, lp(MATCH, WRAP, t = dp(8), r = dp(8)))
         val now = System.currentTimeMillis()
         val midnight = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -141,23 +97,25 @@ class TaskPane(private val host: LauncherActivity, private val p: Palette) : Lin
                             Notebook.save()
                         }
                     }, lp(WRAP, dp(40)))
-                }, lp(MATCH, WRAP, l = dp(16), t = dp(6), r = dp(4)))
+                }, lp(MATCH, WRAP, t = dp(6)))
             }
-            list.addView(host.taskRow(t, p), lp(MATCH, WRAP))
+            list.addView(host.taskRow(t, p).apply { setPadding(0, 0, dp(8), 0) }, lp(MATCH, WRAP, l = -dp(12)))
         }
     }
 }
 
-/** Trang trống: nói phải làm gì tiếp. */
-private fun empty(host: LauncherActivity, p: Palette, icon: Int, title: String, how: String) = host.column {
-    gravity = Gravity.CENTER_HORIZONTAL
-    setPadding(dp(32), dp(56), dp(32), dp(24))
-    addView(host.icon(icon, p.dim), lp(dp(40), dp(40)))
-    addView(host.label(title, 17, p.text, Font.bold(host)), lp(WRAP, WRAP, t = dp(14)))
-    addView(host.label(how, 14, p.dim, lines = 6).apply {
-        gravity = Gravity.CENTER
-        setLineSpacing(dp(3).toFloat(), 1f)
-    }, lp(WRAP, WRAP, t = dp(8)))
+/** Ô trông như chỗ gõ chữ; chạm là mở hộp soạn. */
+private fun slot(host: LauncherActivity, p: Palette, text: String, icon: Int, run: () -> Unit) = host.row {
+    background = host.ripple(p.field, dp(16).toFloat(), p.dark)
+    setPadding(dp(14), 0, dp(12), 0)
+    addView(host.label(text, 15, p.dim), lp(0, WRAP, 1f))
+    addView(host.icon(icon, p.accent), lp(dp(22), dp(22)))
+    setOnClickListener { run() }
+}
+
+private fun tip(host: LauncherActivity, p: Palette, text: String) = host.label(text, 14, p.dim, lines = 5).apply {
+    setPadding(0, dp(12), dp(8), dp(4))
+    setLineSpacing(dp(2).toFloat(), 1f)
 }
 
 /** Màu giấy của ghi chú: (nền sáng, nền tối). Số 0 là theo giao diện. */
@@ -166,36 +124,26 @@ private val PAPERS = listOf(0 to 0, 0xFFFFF1C2.toInt() to 0xFF453B1C.toInt(), 0x
 private val PAPER_NAMES = listOf("Màu thường", "Vàng", "Xanh lá", "Xanh dương", "Hồng", "Tím")
 private fun paper(n: Notebook.Note, p: Palette, plain: Int) = PAPERS.getOrNull(n.color)?.takeIf { it.first != 0 }?.let { if (p.dark) it.second else it.first } ?: plain
 
-/** Thẻ Ghi chú trong ngăn ứng dụng: hai cột, thẻ cao theo nội dung. */
+/** Ghi chú ở trang bên trái: hai cột, thẻ cao theo nội dung. */
 @SuppressLint("ViewConstructor")
 class NotePane(private val host: LauncherActivity, private val p: Palette) : LinearLayout(host) {
     private val body = host.column()
-    val scroll = ScrollView(host).apply {
-        addView(body)
-        isVerticalScrollBarEnabled = false
-        clipToPadding = false
-    }
+    private var all = false
 
     init {
         orientation = VERTICAL
-        addView(host.row {
-            background = host.ripple(p.card, dp(18).toFloat(), p.dark)
-            setPadding(dp(16), 0, dp(14), 0)
-            addView(host.label("Viết ghi chú", 16, p.dim), lp(0, WRAP, 1f))
-            addView(host.icon(R.drawable.ic_edit, p.accent), lp(dp(24), dp(24)))
-            setOnClickListener { host.editNote(null) }
-        }, lp(MATCH, dp(52), l = dp(16), r = dp(16)))
-        addView(scroll, lp(MATCH, 0, 1f, t = dp(8)))
+        addView(slot(host, p, "Viết ghi chú", R.drawable.ic_edit) { host.editNote(null) }, lp(MATCH, dp(48), r = dp(8), b = dp(10)))
+        addView(body, lp(MATCH, WRAP))
         fill()
     }
 
     fun fill() {
         body.removeAllViews()
         val notes = Notebook.sortedNotes()
-        if (notes.isEmpty()) return body.addView(empty(host, p, R.drawable.ic_note, "Chưa có ghi chú nào", "Ghi số tài khoản, danh sách đi chợ, ý tưởng. Dòng đầu tiên là tên ghi chú."))
+        if (notes.isEmpty()) return body.addView(tip(host, p, "Ghi số tài khoản, danh sách đi chợ, ý tưởng. Dòng đầu tiên là tên ghi chú."))
         val cols = List(2) { host.column() }
         val tall = IntArray(2)
-        for (n in notes) {
+        for (n in if (all) notes else notes.take(FEW)) {
             // Thẻ mới vào cột đang ngắn hơn; chiều cao ước theo số dòng chữ
             val i = if (tall[0] <= tall[1]) 0 else 1
             tall[i] += 3 + n.title.length / 18 + n.body.lineSequence().sumOf { it.length / 22 + 1 }.coerceAtMost(7)
@@ -205,11 +153,14 @@ class NotePane(private val host: LauncherActivity, private val p: Palette) : Lin
             gravity = Gravity.TOP
             addView(cols[0], lp(0, WRAP, 1f, r = dp(4)))
             addView(cols[1], lp(0, WRAP, 1f, l = dp(4)))
-        }, lp(MATCH, WRAP, l = dp(16), r = dp(16)))
+        }, lp(MATCH, WRAP, r = dp(8)))
+        if (notes.size > FEW) body.addView(host.pill(if (all) "Thu gọn" else "Xem cả ${notes.size} ghi chú", p) { all = !all; fill() }, lp(WRAP, dp(44)))
     }
 
+    private companion object { const val FEW = 6 }
+
     private fun card(n: Notebook.Note) = host.column {
-        background = host.ripple(paper(n, p, p.card), dp(18).toFloat(), p.dark)
+        background = host.ripple(paper(n, p, p.field), dp(16).toFloat(), p.dark)
         setPadding(dp(14), dp(14), dp(14), dp(12))
         addView(host.row {
             gravity = Gravity.TOP

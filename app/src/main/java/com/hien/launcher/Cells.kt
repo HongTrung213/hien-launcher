@@ -48,6 +48,12 @@ class BubbleView(ctx: Context) : View(ctx) {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Prefs.labelSize.toFloat(), resources.displayMetrics)
     }
     private val box = RectF()
+    /** Cỡ chữ của tên; mặc định theo cài đặt chung. */
+    var labelSp = Prefs.labelSize
+        set(v) {
+            field = v
+            ink.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, v.toFloat(), resources.displayMetrics)
+        }
 
     fun style(color: Int, shadow: Boolean, size: Int, showLabel: Boolean) {
         this.showLabel = showLabel

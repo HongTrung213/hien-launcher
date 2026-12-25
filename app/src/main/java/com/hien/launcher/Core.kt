@@ -140,7 +140,16 @@ object Prefs {
     val dockRows get() = if (dockExpand) 2 else 1
     val drawerCols get() = int("drawerCols", 4, 3..6)
     val drawerAlpha get() = int("drawerAlpha", 100, 40..100)
-    val drawerList get() = bool("drawerList", true)
+    /** abc: mỗi chữ cái một hàng; list: mỗi dòng một ứng dụng; grid: lưới liền. */
+    val drawerStyle get() = str("drawerStyle", if (bool("drawerList", true)) "abc" else "grid").takeIf { it in listOf("abc", "list", "grid") } ?: "abc"
+    val drawerSort get() = str("drawerSort", "abc")
+    val drawerLetters get() = bool("drawerLetters", true)
+    val drawerIcon get() = int("drawerIcon", 100, 70..130)
+    val drawerText get() = int("drawerText", 12, 10..16)
+    val clockStyle get() = int("clockStyle", 0, 0..2)
+    val clockWeather get() = bool("clockWeather", true)
+    val clockLunar get() = bool("clockLunar", true)
+    val feedCards get() = str("feedCards", "")
     val drawerRecent get() = bool("drawerRecent", false)
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
     val wallDaily get() = bool("wallDaily", false)
@@ -152,5 +161,5 @@ object Prefs {
 
     /** Dấu vân tay của mọi tùy chọn ảnh hưởng tới giao diện; đổi thì màn hình chính dựng lại. */
     fun signature() = listOf(theme, accent, iconShape, iconSize, labels, cols, rows, feed, dockCols, dockExpand,
-        drawerCols, drawerList, drawerRecent, hidden.sorted(), city, calendar, locked, iconPack, iconStyle, labelSize, dockLabels, badges, dots, effect, statusBar, dockAlpha, drawerAlpha, sp.getInt("restored", 0)).toString()
+        drawerCols, drawerStyle, drawerSort, drawerLetters, drawerIcon, drawerText, clockStyle, clockWeather, clockLunar, feedCards, drawerRecent, hidden.sorted(), city, calendar, locked, iconPack, iconStyle, labelSize, dockLabels, badges, dots, effect, statusBar, dockAlpha, drawerAlpha, sp.getInt("restored", 0)).toString()
 }

@@ -329,6 +329,11 @@ class LogicTest {
 
     private fun day(y: Int, m: Int, d: Int, h: Int = 9) = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, d, h, 0) }
 
+    @Test fun `thứ tự thẻ ở trang bên trái`() {
+        assertEquals("tasks,notes,often,events,usage", FeedCards.write(FeedCards.read("")))
+        assertEquals("thẻ lạ và thẻ lặp bị bỏ, thẻ thiếu về cuối", "usage,-notes,tasks,often,events", FeedCards.write(FeedCards.read("usage,-notes,xyz,usage")))
+    }
+
     @Test fun `đếm ngược theo dương lịch và âm lịch`() {
         val now = day(2026, 12, 24)
         val tet = Countdown.next("am:1-1", now)!!

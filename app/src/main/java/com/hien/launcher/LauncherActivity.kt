@@ -75,7 +75,6 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         feed?.fillNotes()
         taskTiles.forEach { it.fill() }
         noteTiles.forEach { it.fill() }
-        drawer.fillBook()
     }
 
     // Vòng đời
@@ -127,7 +126,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })
-        if (b == null && intent?.action == SHOW_TASKS) root.post { openTab(Drawer.TASKS) }
+        if (b == null && intent?.action == SHOW_TASKS) root.post { openBook("tasks") }
         if (CrashGuard.safeMode) safeModeNotice() else if (!Prefs.welcomed) root.post { showOverlay(Welcome(this, p)) }
     }
 
@@ -145,6 +144,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             if (q == null || root.width == 0) return@post
             request = null
             when (q) {
+                "tasks", "notes" -> openBook(q)
                 "home" -> toast(this, "Nhấn giữ một ứng dụng để đổi biểu tượng")
                 "pages" -> managePages()
                 "widgets" -> unlocked { showOverlay(WidgetPicker(this, p)) }
@@ -180,7 +180,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         super.onNewIntent(i)
         if (i.action == SHOW_TASKS) {
             overlays.toList().forEach(::closeOverlay)
-            root.post { if (root.height > 0) openTab(Drawer.TASKS) }
+            root.post { if (root.height > 0) openBook("tasks") }
             return
         }
         if (i.action != Intent.ACTION_MAIN) return
@@ -613,11 +613,18 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         drawer.settle(true, search = true)
     }
 
-    /** Mở thẳng thẻ Nhắc việc hay Ghi chú của ngăn ứng dụng. */
-    fun openTab(tab: Int) {
-        if (!drawer.isOpen) drawer.prepare()
-        drawer.show(tab)
-        drawer.settle(true)
+    /** Mở trang bên trái ở đúng thẻ việc ("tasks") hay ghi chú ("notes"). */
+    fun openBook(card: String) {
+        val f = feed
+        if (f == null) {
+            if (CrashGuard.safeMode) return toast(this, "Trang bên trái đang tạm tắt")
+            Prefs.set("feed", true) // trang này đang bị tắt thì bật lên rồi mở
+            request = card
+            return recreate()
+        }
+        if (drawer.isOpen) drawer.settle(false)
+        workspace.setPage(0, true)
+        f.jump(card)
     }
 
     fun editNote(n: Notebook.Note?) = showOverlay(NoteEditor(this, p, n))
@@ -646,7 +653,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     override fun onRequestPermissionsResult(code: Int, perms: Array<String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == REQ_NOTIFY) {
-            drawer.fillBook()
+            feed?.fillTasks()
             if (res.firstOrNull() == PackageManager.PERMISSION_DENIED) toast(this, "Hiên sẽ không báo được khi tới giờ")
         }
         if (code == REQ_CONTACTS) {
@@ -695,7 +702,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             "search" -> openSearch()
             "drawer" -> if (onSwipeUpStart()) drawer.settle(true)
             "dock" -> dock.settle(true)
-            "tasks" -> openTab(Drawer.TASKS)
+            "tasks" -> openBook("tasks")
             "note" -> editNote(null)
             "weather" -> openWeather()
             "wall" -> DailyWall.next { ok -> if (!ok) toast(this, "Hãy chọn ảnh trong Cài đặt Hiên, mục Hình nền mỗi ngày") }
@@ -719,7 +726,20 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     }
 
     fun openWallpaper() = open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Chọn hình nền"))
-    fun openSettings() = open(Intent(this, SettingsActivity::class.java))
+    fun openSettings(screen: String = "") {
+        SettingsActivity.want = screen
+        open(Intent(this, SettingsActivity::class.java))
+    }
+
+    /** Sửa bố cục từ trang cài đặt. Màn hình này đang nằm khuất, nên chỉ ghi lại rồi dựng mới lúc quay về. */
+    fun edit(change: (LayoutStore) -> Unit) {
+        change(store)
+        store.saveNow()
+        signature = ""
+    }
+
+    val layout: List<Item> get() = store.items
+    val homeIndex get() = store.home
 
     // Nhấn giữ, kéo và thả
 
@@ -1065,24 +1085,32 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 @SuppressLint("ViewConstructor")
 class HomePanel(host: LauncherActivity, p: Palette) : Overlay(host, 0x59000000) {
     init {
-        val card = host.row {
+        val card = host.column {
             background = round(p.card, dp(28).toFloat())
-            setPadding(dp(8), dp(16), dp(8), dp(16))
+            setPadding(dp(8), dp(12), dp(8), dp(12))
             isClickable = true
         }
-        fun add(icon: Int, name: String, run: () -> Unit) = card.addView(host.column {
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(8), 0, dp(8))
-            background = host.ripple(0, dp(18).toFloat(), p.dark)
-            addView(host.icon(icon, p.accent), lp(dp(28), dp(28)))
-            addView(host.label(name, 12, p.text, Font.medium(host), 2).apply { gravity = Gravity.CENTER; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
-            setOnClickListener { close(); run() }
-        }, lp(0, WRAP, 1f))
-        add(R.drawable.ic_wallpaper, "Hình nền") { host.openWallpaper() }
-        add(R.drawable.ic_widgets, "Tiện ích") { host.unlocked { host.showOverlay(WidgetPicker(host, p)) } }
-        add(R.drawable.ic_add_page, "Thêm trang") { host.addPage() }
-        add(R.drawable.ic_page, "Quản lý trang") { host.managePages() }
-        add(R.drawable.ic_settings, "Cài đặt Hiên") { host.openSettings() }
+        val all = listOf(
+            Triple(R.drawable.ic_edit, "Nội dung màn hình") { host.openSettings("content") },
+            Triple(R.drawable.ic_apps, "Danh sách ứng dụng") { host.openSettings("drawer") },
+            Triple(R.drawable.ic_page, "Trang bên trái") { host.openSettings("feed") },
+            Triple(R.drawable.ic_wallpaper, "Hình nền") { host.openSettings("wall") },
+            Triple(R.drawable.ic_widgets, "Thêm tiện ích") { host.unlocked { host.showOverlay(WidgetPicker(host, p)) } },
+            Triple(R.drawable.ic_add_page, "Thêm trang") { host.addPage() },
+            Triple(R.drawable.ic_grid, "Quản lý trang") { host.managePages() },
+            Triple(R.drawable.ic_settings, "Cài đặt Hiên") { host.openSettings() },
+        )
+        for (line in all.chunked(4)) card.addView(host.row {
+            for ((icon, name, run) in line) addView(host.column {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, dp(10), 0, dp(8))
+                background = host.ripple(0, dp(18).toFloat(), p.dark)
+                addView(host.icon(icon, p.accent), lp(dp(28), dp(28)))
+                addView(host.label(name, 13, p.text, Font.medium(host), 2).apply { gravity = Gravity.CENTER_HORIZONTAL; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
+                contentDescription = name
+                setOnClickListener { close(); run() }
+            }, lp(0, WRAP, 1f))
+        })
         addView(card, LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), host.insetBottom + dp(12)) })
         card.translationY = dp(60).toFloat()
         card.animate().translationY(0f).setDuration(240).setInterpolator(EASE).start()
@@ -1096,7 +1124,7 @@ class Welcome(host: LauncherActivity, p: Palette) : Overlay(host, 0x99000000.toI
         val tips = listOf(
             R.drawable.ic_apps to "Vuốt lên ở giữa màn hình để mở mọi ứng dụng.",
             R.drawable.ic_dock to "Kéo ứng dụng hay dùng xuống hàng dưới cùng để luôn thấy ở mọi trang.",
-            R.drawable.ic_page to "Vuốt sang phải để xem bảng tin: lịch, việc cần làm, ghi chú.",
+            R.drawable.ic_page to "Vuốt sang phải để xem việc cần làm, ghi chú và lịch.",
             R.drawable.ic_gesture to "Nhấn giữ biểu tượng để dời chỗ, chồng hai cái lên nhau để tạo thư mục.",
             R.drawable.ic_add_page to "Nhấn giữ chỗ trống để thêm trang, nhấn giữ ứng dụng để đổi biểu tượng.",
         )

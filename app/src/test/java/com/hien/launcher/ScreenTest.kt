@@ -172,7 +172,7 @@ class ScreenTest {
 
     @Test fun `màn hình chính, dock, ngăn ứng dụng, bảng tin`() {
         Prefs.set("dockExpand", true)
-        Prefs.set("drawerList", false)
+        Prefs.set("drawerStyle", "grid")
         start()
         shot("1-man-hinh-chinh")
         assertNotNull(item("Zalo"))
@@ -430,12 +430,12 @@ class ScreenTest {
         fun text(t: String) = all(v).filterIsInstance<TextView>().first { it.text.toString() == t }
         fun press(t: String) { var x: View = text(t); while (!x.isClickable) x = x.parent as View; x.performClick(); settle() }
         shot("30-cai-dat", v)
-        for ((name, file) in listOf("Biểu tượng" to "31-bieu-tuong", "Màn hình chính" to "32-man-hinh", "Dock" to "33-dock", "Ngăn ứng dụng" to "34-ngan", "Cử chỉ và thông báo" to "35-cu-chi", "Sao lưu và thông tin" to "36-sao-luu")) {
+        for ((name, file) in listOf("Biểu tượng" to "31-bieu-tuong", "Lưới và trang" to "32-man-hinh", "Dock" to "33-dock", "Danh sách ứng dụng" to "34-ngan", "Cử chỉ và thông báo" to "35-cu-chi", "Sao lưu và thông tin" to "36-sao-luu")) {
             press(name)
             shot(file, v)
             when (name) {
                 "Biểu tượng" -> { press("Tròn"); assertEquals("tron", Prefs.iconShape); press("Vuông bo"); assertEquals("bo", Prefs.iconShape) }
-                "Màn hình chính" -> { press("Mờ dần"); assertEquals("fade", Prefs.effect) }
+                "Lưới và trang" -> { press("Mờ dần"); assertEquals("fade", Prefs.effect) }
                 "Dock" -> { press("Hai nấc"); assertTrue(Prefs.dockExpand); shot("33-dock-hai-nac", v); press("Có nền"); assertEquals(1, Prefs.dockRows); assertEquals(80, Prefs.dockAlpha); press("Đơn giản"); assertEquals(0, Prefs.dockAlpha) }
             }
             s.get().onBackPressedDispatcher.onBackPressed()
@@ -509,7 +509,7 @@ class ScreenTest {
     }
 
     @Test fun `kéo từ ngăn ứng dụng ra màn hình`() {
-        Prefs.set("drawerList", false)
+        Prefs.set("drawerStyle", "grid")
         start()
         val w = a.root.width.toFloat()
         val h = a.root.height.toFloat()
@@ -544,7 +544,7 @@ class ScreenTest {
         assertEquals(n + 1, a.store.items.size)
     }
 
-    @Test fun `nhắc việc và ghi chú trong ngăn ứng dụng`() {
+    @Test fun `việc và ghi chú nằm ở trang bên trái`() {
         val now = System.currentTimeMillis()
         Notebook.load()
         Notebook.notes.clear()
@@ -559,40 +559,42 @@ class ScreenTest {
         start()
         val w = a.root.width.toFloat()
         val h = a.root.height.toFloat()
-        swipe(w / 2, h * .45f, w / 2, h * .1f)
-        tap(row("Nhắc việc 3"))
-        shot("41-nhac-viec")
-        val field = all(find<Drawer>()).filterIsInstance<android.widget.EditText>().last { it.isShown }
-        field.setText("Họp nhóm 15h mai")
+        a.openBook("tasks")
         settle()
-        shot("42-dang-go-viec")
-        assertTrue(all().filterIsInstance<TextView>().any { it.isShown && it.text.toString() == "Sẽ nhắc ngày mai 15:00" })
-        field.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
+        assertEquals(0, find<Workspace>().page)
+        shot("41-trang-ben-trai")
+        fun card(t: String) = all(find<Feed>()).filterIsInstance<TextView>().first { it.isShown && it.text.toString() == t }.let { v -> generateSequence<View>(v) { it.parent as View }.first { it.isClickable } }
+        fun dialog() = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        card("Thêm việc, ví dụ: họp 15h mai").performClick()
+        settle()
+        all(dialog().window!!.decorView).filterIsInstance<android.widget.EditText>().first().setText("Họp nhóm 15h mai")
+        dialog().getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
         settle()
         assertTrue(Notebook.tasks.any { it.text == "Họp nhóm" && it.at > now })
+        assertTrue(card("Họp nhóm").isShown)
         val alarms = shadowOf(app.getSystemService(android.app.AlarmManager::class.java)).scheduledAlarms
         assertEquals("chỉ một chuông", 1, alarms.size)
-
-        // Vuốt ngang sang Ghi chú
-        swipe(w * .8f, h * .7f, w * .2f, h * .7f)
-        assertTrue(row("Viết ghi chú").isShown)
-        shot("43-ghi-chu")
-        tap(row("Viết ghi chú"))
+        card("Viết ghi chú").performClick()
+        settle()
         val e = find<android.widget.EditText> { it.hint.toString().startsWith("Dòng đầu") }
         e.setText("Wifi nhà\nabc")
         shot("44-soan-ghi-chu")
         a.onBackPressedDispatcher.onBackPressed()
         settle()
         assertEquals("Wifi nhà", Notebook.notes.first().title)
-        assertTrue(find<Drawer>().isOpen)
+        a.openBook("notes")
+        settle()
+        shot("43-ghi-chu")
+        a.onBackPressedDispatcher.onBackPressed()
+        settle()
 
-        // Tìm: phép tính, việc, ghi chú
-        tap(row("Ứng dụng"))
+        // Danh sách ứng dụng chỉ còn ứng dụng, tìm việc ở đây không ra nữa
+        swipe(w / 2, h * .45f, w / 2, h * .1f)
+        assertTrue(all(find<Drawer>()).filterIsInstance<TextView>().none { it.isShown && (it.text.contains("Nhắc việc") || it.text.contains("Ghi chú")) })
         val search = all(find<Drawer>()).filterIsInstance<android.widget.EditText>().first()
         search.setText("nhom")
         settle()
-        shot("45-tim-viec")
-        assertTrue(row("Họp nhóm").isShown)
+        assertTrue(all(find<Drawer>()).filterIsInstance<TextView>().none { it.isShown && it.text.toString() == "Họp nhóm" })
         search.setText("1.500.000*8%")
         settle()
         assertTrue(row("1.500.000*8% = 120.000").isShown)
@@ -722,6 +724,85 @@ class ScreenTest {
         assertEquals(3, DailyWall.photos().size)
         DailyWall.clear()
     }
+
+    @Test fun `tinh chỉnh nội dung, kiểu dựng sẵn, danh sách ứng dụng, trang bên trái`() {
+        start()
+        val apps = a.store.items.flatMap { it.children + it }.filter { it.type == Type.APP }.map { it.key }.sorted()
+        SettingsActivity.want = "content"
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v = s.get().window.decorView
+        fun press(t: String) {
+            var x: View = all(v).first { it is TextView && it.text.toString() == t || it.contentDescription == t && it.isClickable }
+            while (!x.isClickable) x = x.parent as View
+            x.performClick()
+            settle()
+        }
+        fun has(t: Type) = a.store.items.any { it.type == t }
+        shot("60-noi-dung", v)
+        press("Thanh tìm kiếm")
+        assertFalse(has(Type.SEARCH))
+        press("Truy cập nhanh")
+        assertTrue(has(Type.QUICK))
+        shot("61-noi-dung-sau", v)
+        for (l in Look.ALL) {
+            press(l.name)
+            (org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog).getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+            settle()
+            assertEquals(l.name, Look.ALL.indexOf(l), Look.current(a.store.items))
+            assertEquals("không mất ứng dụng", apps, a.store.items.flatMap { it.children + it }.filter { it.type == Type.APP }.map { it.key }.sorted())
+            for (i in a.store.items.filter { it.page >= 0 }) assertTrue(l.name, Grid.free(a.store.items, i.page, i.x, i.y, i.w, i.h, Prefs.cols, Prefs.rows, i))
+            shot("62-kieu-${Look.ALL.indexOf(l)}", v)
+        }
+        val many = Look.current(a.store.items)
+        press("Quay lại như trước khi đổi kiểu")
+        assertEquals("về kiểu trước đó", many - 1, Look.current(a.store.items))
+        assertFalse(Look.canUndo)
+
+        SettingsActivity.want = "drawer"
+        s.pause().resume()
+        settle()
+        shot("63-danh-sach-abc", v)
+        press("Mỗi dòng một ứng dụng")
+        assertEquals("list", Prefs.drawerStyle)
+        shot("64-danh-sach-dong", v)
+        press("Hay dùng lên trước")
+        press("Lưới liền")
+        shot("65-danh-sach-luoi", v)
+
+        SettingsActivity.want = "feed"
+        s.pause().resume()
+        settle()
+        press("Đưa Lịch lên")
+        press("Ghi chú")
+        assertEquals("tasks,-notes,events,often,usage", Prefs.feedCards)
+        shot("66-trang-ben-trai", v)
+        s.pause().stop().destroy()
+    }
+
+    @Test fun `mọi kiểu đồng hồ và danh sách ngoài màn hình chính`() {
+        Notebook.load()
+        for ((i, st) in listOf("abc", "list", "grid").withIndex()) {
+            Prefs.set("clockStyle", i)
+            Prefs.set("drawerStyle", st)
+            Prefs.set("clockLunar", i != 1)
+            Prefs.set("drawerIcon", 130)
+            Prefs.set("drawerText", 16)
+            start()
+            shot("67-dong-ho-$i")
+            val w = a.root.width.toFloat()
+            val h = a.root.height.toFloat()
+            swipe(w / 2, h * .45f, w / 2, h * .1f)
+            assertEquals(1f, find<Drawer>().progress)
+            shot("68-danh-sach-$st")
+            swipe(w / 2, h * .3f, w / 2, h * .9f)
+            assertFalse(find<Drawer>().isOpen)
+        }
+        onEmptyPress()
+        shot("69-nhan-giu")
+    }
+
+    private fun onEmptyPress() { a.onEmptyLongPress(200f, 200f); settle() }
 
     @Test fun `gỡ ứng dụng thì biểu tượng biến mất, dựng lại màn hình không mất bố cục`() {
         start()

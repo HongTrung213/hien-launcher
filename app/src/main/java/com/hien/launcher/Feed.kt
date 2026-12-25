@@ -15,7 +15,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Calendar
 
-/** Bảng tin bên trái màn hình chính: lời chào, ứng dụng hay dùng, lịch, việc cần làm, ghi chú. */
+/** Trang bên trái màn hình chính: lời chào, thời tiết, rồi các thẻ theo thứ tự người dùng chọn. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
 class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollView(host) {
     private val box = host.column()
@@ -25,9 +25,20 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
     private val often = host.row()
     private val oftenCard = card("Hay dùng", R.drawable.ic_apps, null, often)
     private val events = host.column()
-    private val tasks = host.column()
-    private val notes = host.column()
+    private val tasks = TaskPane(host, p)
+    private val notes = NotePane(host, p)
     private val usage = host.column()
+
+    private val shown = FeedCards.read(Prefs.feedCards)
+    private val cards: Map<String, View>
+    private fun on(id: String) = shown.any { it.first.id == id && it.second }
+
+    /** Cuộn tới một thẻ; thẻ đang ẩn thì tạm hiện ra. */
+    fun jump(id: String) {
+        val v = cards[id] ?: return
+        v.visibility = VISIBLE
+        post { smoothScrollTo(0, (v.top - box.paddingTop).coerceAtLeast(0)) }
+    }
 
     init {
         setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xF2))
@@ -39,17 +50,32 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         weather.setOnClickListener { host.openWeather() }
         weather.minimumHeight = dp(48)
         box.addView(weather, lp(MATCH, WRAP, l = dp(4)))
-        box.addView(oftenCard)
-        box.addView(card("Lịch", R.drawable.ic_calendar, "Thêm sự kiện" to {
-            host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
-        }, events))
-        box.addView(card("Việc cần làm", R.drawable.ic_tasks, "Thêm việc" to { host.editTask(null) }, tasks))
-        box.addView(card("Ghi chú", R.drawable.ic_note, "Thêm ghi chú" to { host.editNote(null) }, notes))
-        box.addView(card("Thời gian dùng máy", R.drawable.ic_usage, null, usage))
+        cards = mapOf("often" to oftenCard, "tasks" to card("Việc cần làm", R.drawable.ic_tasks, null, tasks), "notes" to card("Ghi chú", R.drawable.ic_note, null, notes),
+            "usage" to card("Thời gian dùng máy", R.drawable.ic_usage, null, usage),
+            "events" to card("Lịch", R.drawable.ic_calendar, "Thêm sự kiện" to {
+                host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
+            }, events))
+        for ((c, on) in shown) cards[c.id]?.let {
+            box.addView(it)
+            if (!on) it.visibility = GONE
+        }
+        box.addView(host.pill("Sắp xếp trang này", p) { host.openSettings("feed") }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(MATCH, dp(48), t = dp(12)))
         addView(box)
     }
 
-    fun insets(top: Int, bottom: Int) = box.setPadding(dp(16), top + dp(20), dp(16), bottom + dp(24))
+    private var navBar = 0
+    private val veil = android.graphics.Paint().apply { color = androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xE0) }
+
+    fun insets(top: Int, bottom: Int) {
+        navBar = bottom
+        box.setPadding(dp(16), top + dp(20), dp(16), bottom + dp(24))
+    }
+
+    /** Phủ nhẹ dưới ba nút điều hướng, để chữ đang cuộn không lẫn vào các nút. */
+    override fun dispatchDraw(c: android.graphics.Canvas) {
+        super.dispatchDraw(c)
+        if (navBar > dp(30)) c.drawRect(0f, (scrollY + height - navBar).toFloat(), width.toFloat(), (scrollY + height).toFloat(), veil)
+    }
 
     private fun card(title: String, icon: Int, action: Pair<String, () -> Unit>?, body: View) = host.column {
         background = round(p.card, dp(22).toFloat())
@@ -66,11 +92,11 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
 
     fun refresh() {
         tick()
-        fillOften()
-        fillEvents()
+        if (on("often")) fillOften()
+        if (on("events")) fillEvents()
         fillTasks()
         fillNotes()
-        fillUsage()
+        if (on("usage")) fillUsage()
     }
 
     fun tick() {
@@ -206,19 +232,6 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         }
     }
 
-    fun fillTasks() {
-        tasks.removeAllViews()
-        if (Notebook.tasks.isEmpty()) tasks.addView(hint("Chưa có việc nào. Chạm dấu cộng để thêm."))
-        for (t in Notebook.sortedTasks()) tasks.addView(host.taskRow(t, p).apply { setPadding(0, 0, 0, 0) }, lp(MATCH, WRAP, l = -dp(12)))
-        if (Notebook.tasks.any { it.done }) tasks.addView(host.pill("Xóa việc đã xong", p) {
-            Notebook.tasks.removeAll { it.done }
-            Notebook.save()
-        }, lp(WRAP, dp(44), t = dp(4)))
-    }
-
-    fun fillNotes() {
-        notes.removeAllViews()
-        if (Notebook.notes.isEmpty()) notes.addView(hint("Chưa có ghi chú nào. Chạm dấu cộng để viết."))
-        for (n in Notebook.sortedNotes().take(5)) notes.addView(line(n.title, n.body.lineSequence().firstOrNull { it.isNotBlank() }) { host.editNote(n) })
-    }
+    fun fillTasks() = tasks.fill()
+    fun fillNotes() = notes.fill()
 }
