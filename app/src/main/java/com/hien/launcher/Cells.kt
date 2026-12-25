@@ -27,7 +27,15 @@ class BubbleView(ctx: Context) : View(ctx) {
     var text = ""
         private set
     private var shown = ""
+    private var shown2 = ""
     private var showLabel = true
+    /** Biểu tượng nằm sát trên và tên được xuống dòng thứ hai, để đọc hết tên dài. */
+    var twoLines = false
+        set(v) { field = v; place() }
+    private val line get() = ink.fontMetrics.run { descent - ascent }
+    fun tallHeight(lines: Int) = (iconPx + gap + line * lines).toInt() + dp(20)
+    /** Tên này có phải xuống dòng khi ô rộng [w] không. */
+    fun wraps(name: String, w: Int) = ' ' in name && ink.measureText(name) > w - dp(4)
     private var picture: Bitmap? = null
     private var folder: FolderDrawable? = null
     private var bound: String? = null
@@ -63,10 +71,21 @@ class BubbleView(ctx: Context) : View(ctx) {
     /** Căn biểu tượng và tên vào giữa ô theo chiều dọc. */
     private fun place() {
         val tall = iconPx + if (showLabel) gap + ink.fontMetrics.run { descent - ascent } else 0f
-        val top = ((height - tall) / 2).toInt().coerceAtLeast(0).toFloat()
+        val top = if (twoLines) dp(6).toFloat() else ((height - tall) / 2).toInt().coerceAtLeast(0).toFloat()
         val left = ((width - iconPx) / 2).toFloat()
         box.set(left, top, left + iconPx, top + iconPx)
-        shown = if (!showLabel || width == 0) "" else TextUtils.ellipsize(text, ink, (width - dp(6)).toFloat(), TextUtils.TruncateAt.END).toString()
+        val room = (width - dp(if (twoLines) 4 else 6)).toFloat()
+        fun cut(s: String) = TextUtils.ellipsize(s, ink, room, TextUtils.TruncateAt.END).toString()
+        shown2 = ""
+        shown = if (!showLabel || width == 0) "" else cut(text)
+        if (twoLines && shown.isNotEmpty() && shown != text) {
+            // Ngắt ở dấu cách cuối cùng còn vừa dòng đầu; tên một chữ dài thì đành cắt
+            val at = text.lastIndexOf(' ', ink.breakText(text, true, room, null))
+            if (at > 0) {
+                shown = text.substring(0, at)
+                shown2 = cut(text.substring(at + 1))
+            }
+        }
         folder?.setBounds(box.left.toInt(), box.top.toInt(), box.right.toInt(), box.bottom.toInt())
         invalidate()
     }
@@ -84,6 +103,7 @@ class BubbleView(ctx: Context) : View(ctx) {
             c.drawRoundRect(box, iconPx * .235f, iconPx * .235f, BADGE)
         }
         if (shown.isNotEmpty()) c.drawText(shown, width / 2f, box.bottom + gap - ink.fontMetrics.ascent, ink)
+        if (shown2.isNotEmpty()) c.drawText(shown2, width / 2f, box.bottom + gap + line - ink.fontMetrics.ascent, ink)
         if (badge == 0) return
         val number = Prefs.badges == "number"
         val r = if (number) dp(9).toFloat() else dp(6).toFloat()

@@ -524,17 +524,23 @@ class ScreenTest {
 
     private fun row(t: String) = all(find<Drawer>()).filterIsInstance<TextView>().first { it.isShown && it.text.toString() == t }.let { v -> generateSequence<View>(v) { it.parent as View }.first { it.isClickable } }
 
-    @Test fun `ngăn dạng danh sách theo chữ cái, kéo một dòng ra màn hình`() {
+    @Test fun `ngăn dạng danh sách theo chữ cái, kéo một ứng dụng ra màn hình`() {
         start()
         val w = a.root.width.toFloat()
         val h = a.root.height.toFloat()
         swipe(w / 2, h * .45f, w / 2, h * .1f)
         shot("40-danh-sach")
-        val names = all(find<Drawer>()).filterIsInstance<TextView>().map { it.text.toString() }.filter { t -> Apps.all.any { it.label == t } }.toList()
-        assertTrue("$names", names.size > 6)
+        fun cells() = all(find<Drawer>()).filterIsInstance<BubbleView>().filter { it.isShown }.toList()
+        val names = cells().map { it.text }
+        assertTrue("$names", names.size > 12)
         assertEquals(Apps.visible().map { it.label }.take(names.size), names)
         val n = a.store.items.size
-        drag(row("Báo Mới"), w / 2, h * .42f)
+        // Mỗi hàng chỉ có ứng dụng cùng chữ cái đầu, chữ cái ghi ở lề
+        for ((_, same) in cells().groupBy { it.parent }) {
+            val letters = same.map { c -> Apps.all.first { it.label == c.text }.letter }.toSet()
+            assertEquals("${same.map { it.text }}", 1, letters.size)
+        }
+        drag(cells().first { it.text == "Báo Mới" }, w / 2, h * .42f)
         assertEquals(n + 1, a.store.items.size)
     }
 

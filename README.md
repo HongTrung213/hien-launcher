@@ -6,7 +6,7 @@ Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với ngườ
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.5.0, khoảng 580 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.6.0, khoảng 580 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -24,7 +24,7 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 - **Tiện ích của Hiên**: nút truy cập nhanh (đèn pin, mạng, Bluetooth, âm lượng, độ sáng), lịch tháng có âm lịch, việc cần làm, ghi chú, đếm ngược tới Tết, sinh nhật hay ngày giỗ (dương lịch hoặc âm lịch).
 - **Thời tiết**: chạm vào thời tiết để xem từng giờ trong một ngày tới và bảy ngày.
 - **Hình nền mỗi ngày**: chọn tối đa 30 ảnh, Hiên đổi lần lượt mỗi ngày một ảnh.
-- **Ngăn ứng dụng**: danh sách xếp theo ABC (hoặc lưới), hàng mở gần đây, ẩn ứng dụng. Vuốt ngang để sang Nhắc việc và Ghi chú.
+- **Ngăn ứng dụng**: mỗi chữ cái một hàng, chữ ở lề trái, ứng dụng nằm cạnh. Có thể đổi sang lưới, bật hàng mở gần đây, ẩn ứng dụng. Vuốt ngang để sang Nhắc việc và Ghi chú.
 - **Tìm kiếm**: ứng dụng, danh bạ, việc, ghi chú và mục cài đặt của máy, không cần gõ dấu ("may anh" ra "Máy ảnh"). Gõ số điện thoại để gọi. Gõ phép tính như `1.500.000*8%` là ra kết quả.
 - **Nhắc việc**: gõ cả giờ trong câu như "họp 15h mai", "nộp báo cáo mỗi thứ sáu 16h" hay "cúng rằm hằng tháng", Hiên tự đặt giờ báo. Lặp được theo dương lịch và âm lịch.
 - **Ghi chú**: lưu ngay khi gõ, ghim, đổi màu, chia sẻ. Có danh sách đánh dấu để đi chợ hay soạn đồ.

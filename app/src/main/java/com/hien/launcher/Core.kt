@@ -141,7 +141,7 @@ object Prefs {
     val drawerCols get() = int("drawerCols", 4, 3..6)
     val drawerAlpha get() = int("drawerAlpha", 100, 40..100)
     val drawerList get() = bool("drawerList", true)
-    val drawerRecent get() = bool("drawerRecent", true)
+    val drawerRecent get() = bool("drawerRecent", false)
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
     val wallDaily get() = bool("wallDaily", false)
     val city get() = str("city", "")

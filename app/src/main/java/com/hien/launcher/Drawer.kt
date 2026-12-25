@@ -25,8 +25,9 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private sealed class Row {
         class Head(val text: String) : Row()
         object Line : Row()
-        /** [mark] là chữ cái đứng đầu mục, chỉ hiện ở ứng dụng đầu tiên của mục. */
-        class App(val app: AppInfo, val small: Boolean, val mark: String = "") : Row()
+        class App(val app: AppInfo, val small: Boolean) : Row()
+        /** Một hàng ứng dụng cùng chữ cái đầu; [mark] chỉ có ở hàng đầu tiên của chữ cái đó. */
+        class Group(val mark: String, val apps: List<AppInfo>) : Row()
         class Task(val task: Notebook.Task) : Row()
         class Person(val who: Finder.Person) : Row()
         class Action(val text: String, val icon: Int, val run: () -> Unit) : Row()
@@ -41,7 +42,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private val clear = host.iconButton(R.drawable.ic_close, p.dim, "Xóa chữ đang tìm", p.dark) { field.setText("") }
     private val letters = LetterBar(host, p) { jump(it) }
     private val adapter = Adapter()
-    private val cols = if (Prefs.drawerList) 5 else Prefs.drawerCols
+    private val cols = if (Prefs.drawerList) 4 else Prefs.drawerCols
     private val apps = host.row()
     private val tasks = TaskPane(host, p)
     private val notes = NotePane(host, p)
@@ -197,13 +198,15 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             shownRecent = r.map { it.key }
             if (r.isNotEmpty()) {
                 rows += Row.Head("Mở gần đây")
-                r.mapTo(rows) { Row.App(it, true) }
+                if (Prefs.drawerList) rows += Row.Group("", r) else r.mapTo(rows) { Row.App(it, true) }
                 rows += Row.Line
             }
-            for (a in Apps.visible()) {
-                val first = a.letter !in starts
-                if (first) starts[a.letter] = rows.size
-                rows += Row.App(a, !Prefs.drawerList, if (first) a.letter else "")
+            if (Prefs.drawerList) for ((l, same) in Apps.visible().groupBy { it.letter }) {
+                starts[l] = rows.size
+                same.chunked(cols).forEachIndexed { i, some -> rows += Row.Group(if (i == 0) l else "", some) }
+            } else for (a in Apps.visible()) {
+                if (a.letter !in starts) starts[a.letter] = rows.size
+                rows += Row.App(a, true)
             }
         } else {
             Sum.of(raw)?.let { r ->
@@ -257,7 +260,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     fun contactsReady() { if (field.text.isNotEmpty()) refresh() }
 
     fun refreshBadges() {
-        for (i in 0 until list.childCount) list.getChildAt(i).let { v -> if (v is BubbleView) v.refreshBadge() else if (v is AppRow) v.badge() }
+        for (i in 0 until list.childCount) list.getChildAt(i).let { v -> if (v is BubbleView) v.refreshBadge() else if (v is AppRow) v.badge() else if (v is GroupRow) v.badges() }
     }
 
     private fun runFirst() {
@@ -282,7 +285,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     private inner class Adapter : RecyclerView.Adapter<Holder>() {
         override fun getItemCount() = rows.size
-        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Task -> 5; is Row.Person -> 6 }
+        override fun getItemViewType(i: Int) = when (val r = rows[i]) { is Row.Head -> 0; is Row.App -> if (r.small) 1 else 4; is Row.Action -> 2; is Row.Line -> 3; is Row.Task -> 5; is Row.Person -> 6; is Row.Group -> 7 }
 
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val v: View = when {
@@ -297,6 +300,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 }
                 type == 4 -> AppRow()
                 type == 6 -> PersonRow()
+                type == 7 -> GroupRow()
                 type == 5 -> FrameLayout(host).apply { layoutParams = RecyclerView.LayoutParams(MATCH, WRAP) }
                 type == 1 -> BubbleView(host).apply {
                     style(p.text, false, IconCache.sizeFor(cols), true)
@@ -328,6 +332,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                     addView(host.taskRow(r.task, p))
                 }
                 is Row.Line -> {}
+                is Row.Group -> (v as GroupRow).bind(r)
                 is Row.Person -> (v as PersonRow).bind(r.who)
                 is Row.Action -> {
                     val g = v as ViewGroup
@@ -341,9 +346,48 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         }
     }
 
-    /** Một dòng ứng dụng: chữ cái của mục ở lề, biểu tượng, tên, số thông báo. */
+    /** Chữ cái ở lề trái, bên cạnh là các ứng dụng bắt đầu bằng chữ đó. */
+    private inner class GroupRow : LinearLayout(host) {
+        private val size = IconCache.sizeFor(5)
+        private val mark = host.label("", 22, p.accent, Font.bold(host)).apply {
+            gravity = Gravity.CENTER
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+        }
+        private val cells = List(cols) {
+            BubbleView(host).apply {
+                style(p.text, false, size, true)
+                twoLines = true
+            }
+        }
+
+        init {
+            isBaselineAligned = false
+            layoutParams = RecyclerView.LayoutParams(MATCH, cells[0].tallHeight(1))
+            addView(mark, lp(dp(36), size, t = dp(6)))
+            for (c in cells) addView(c, lp(0, MATCH, 1f))
+        }
+
+        fun bind(r: Row.Group) {
+            val room = (list.width.takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - dp(28))) - list.paddingLeft - list.paddingRight - dp(36)
+            val tall = cells[0].tallHeight(if (r.apps.any { cells[0].wraps(it.label, room / cols) }) 2 else 1)
+            if (layoutParams.height != tall) layoutParams = layoutParams.apply { height = tall }
+            mark.text = r.mark
+            mark.visibility = if (r.mark.isEmpty()) INVISIBLE else VISIBLE
+            cells.forEachIndexed { i, c ->
+                val a = r.apps.getOrNull(i)
+                c.visibility = if (a == null) INVISIBLE else VISIBLE
+                if (a == null) return@forEachIndexed
+                c.bind(a)
+                c.setOnClickListener { Apps.launch(c, a.key) }
+                c.setOnLongClickListener { host.lift(c, Item(Type.APP, a.key, a.label), Source.DRAWER); true }
+            }
+        }
+
+        fun badges() = cells.forEach { if (it.visibility == VISIBLE) it.refreshBadge() }
+    }
+
+    /** Một dòng ứng dụng trong kết quả tìm: biểu tượng, tên, số thông báo. */
     private inner class AppRow : LinearLayout(host) {
-        private val mark = host.label("", 17, p.accent, Font.bold(host)).apply { gravity = Gravity.CENTER }
         val icon = android.widget.ImageView(host)
         private val name = host.label("", 16, p.text)
         private val count = host.label("", 12, p.onAccent, Font.bold(host)).apply {
@@ -358,16 +402,13 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             gravity = Gravity.CENTER_VERTICAL
             background = host.ripple(0, dp(18).toFloat(), p.dark)
             layoutParams = RecyclerView.LayoutParams(MATCH, dp(60))
-            addView(mark, lp(dp(34), WRAP))
-            addView(icon, lp(dp(44), dp(44), l = dp(2), r = dp(16)))
+            addView(icon, lp(dp(44), dp(44), l = dp(12), r = dp(14)))
             addView(name, lp(0, WRAP, 1f))
             addView(count, lp(WRAP, dp(22), l = dp(8), r = dp(12)))
         }
 
         fun bind(r: Row.App) {
             app = r.app
-            mark.text = r.mark
-            mark.importantForAccessibility = if (r.mark.isEmpty()) IMPORTANT_FOR_ACCESSIBILITY_NO else IMPORTANT_FOR_ACCESSIBILITY_AUTO
             name.text = r.app.label
             contentDescription = r.app.label
             if (icon.tag != r.app.key) icon.setImageDrawable(null)
