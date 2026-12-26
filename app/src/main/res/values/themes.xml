@@ -16,6 +16,12 @@
     <style name="Settings" parent="Launcher">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <style name="Bubble" parent="Base">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <!-- Hộp chọn ngày giờ của hệ thống, chỉ đổi màu nhấn cho hợp với Hiên -->
     <style name="PickLight" parent="android:Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#1F5FBF</item>

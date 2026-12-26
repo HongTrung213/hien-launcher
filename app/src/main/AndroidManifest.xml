@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Thẻ thời gian dùng máy; người dùng tự bật trong cài đặt máy -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <!-- Bong bóng chat nổi trên ứng dụng khác; người dùng tự bật -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Báo khi tới giờ của một việc; quyền thông báo chỉ hỏi khi đặt giờ đầu tiên -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -81,6 +83,17 @@
             </intent-filter>
         </activity>
 
+        <!-- Bảng trò chuyện mở ra từ bong bóng -->
+        <activity
+            android:name=".BubbleActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/bubble_name"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:theme="@style/Bubble"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -90,7 +103,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Chỉ đếm thông báo theo ứng dụng, không đọc hay lưu nội dung -->
+        <!-- Đếm thông báo cho chấm báo; đọc tin nhắn khi bật bong bóng chat, chỉ giữ trong bộ nhớ tạm -->
         <service
             android:name=".BadgeService"
             android:exported="true"

@@ -128,6 +128,7 @@ object Apps {
         val app = get(key)
         val comp = app?.component ?: ComponentName.unflattenFromString(key.substringBefore('#')) ?: return
         val user = app?.user ?: user(key.substringAfterLast('#', "0").toLongOrNull() ?: 0)
+        Bubbles.leaving(comp.packageName)
         val done = safe("mở ứng dụng") { la.startMainActivity(comp, user, bounds(from), options(from)) }
         if (done == null) toast(ctx, "Không mở được ứng dụng này") else Usage.record(key)
     }
@@ -156,6 +157,7 @@ object Apps {
     fun shortcutIcon(s: ShortcutInfo) = safe("ảnh lối tắt") { la.getShortcutIconDrawable(s, ctx.resources.displayMetrics.densityDpi) }
 
     fun launchShortcut(from: View?, pkg: String, id: String, serial: Long) {
+        Bubbles.leaving(pkg)
         if (safe("mở lối tắt") { la.startShortcut(pkg, id, bounds(from), options(from), user(serial)) } == null)
             toast(ctx, "Không mở được lối tắt này")
     }

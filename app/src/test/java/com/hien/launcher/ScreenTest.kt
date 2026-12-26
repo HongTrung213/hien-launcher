@@ -802,6 +802,128 @@ class ScreenTest {
         shot("69-nhan-giu")
     }
 
+    private fun message(pkg: String, id: Int, build: android.app.Notification.Builder.() -> Unit) = android.service.notification.StatusBarNotification(pkg, pkg, id, null, 10100, 1, 0,
+        android.app.Notification.Builder(app, "tin").setSmallIcon(R.drawable.ic_sms).setCategory("msg").apply(build).build(), Process.myUserHandle(), System.currentTimeMillis())
+
+    private fun talk(who: String, vararg say: String, reply: android.app.PendingIntent? = null) = message("com.zing.zalo", who.hashCode()) {
+        val t = System.currentTimeMillis()
+        val st = android.app.Notification.MessagingStyle(android.app.Person.Builder().setName("Tôi").build())
+        say.forEachIndexed { i, s -> st.addMessage(s, t + i, android.app.Person.Builder().setName(who).build()) }
+        setStyle(st)
+        if (reply != null) addAction(android.app.Notification.Action.Builder(null, "Trả lời", reply).addRemoteInput(android.app.RemoteInput.Builder("cau").setLabel("Trả lời").build()).build())
+    }
+
+    @Test fun `bong bóng chat hiện trong Hiên, đọc, trả lời, bỏ`() {
+        Bubbles.posted(talk("Mẹ", "Đang tắt thì không đọc"))
+        assertTrue(Bubbles.chats.isEmpty())
+        Prefs.set("bubble", "home")
+        start()
+        assertEquals(null, Bubbles.shown)
+        val back = android.app.PendingIntent.getBroadcast(app, 1, Intent("tra.loi").setPackage(app.packageName), android.app.PendingIntent.FLAG_MUTABLE)
+        Bubbles.posted(talk("Mẹ", "Tối nay về ăn cơm không con?", reply = back))
+        settle(300)
+        shot("70-bong-bong")
+        assertEquals("Bong bóng chat Mẹ, 1 tin chưa đọc", Bubbles.shown!!.contentDescription)
+        // Thông báo làm mới mà không có tin mới thì không đếm thêm
+        Bubbles.posted(talk("Nhóm lớp", "Mai nghỉ nhé", "Nhớ làm bài"))
+        Bubbles.posted(message("com.facebook.orca", 5) { setContentTitle("Lan (2 tin nhắn)"); setContentText("Đi cà phê không?") })
+        Bubbles.posted(message("com.facebook.orca", 5) { setContentTitle("Lan (2 tin nhắn)"); setContentText("Đi cà phê không?") })
+        Bubbles.posted(message("com.facebook.orca", 6) { setContentTitle("Cuộc gọi"); setContentText("Đang gọi"); setCategory("call") })
+        Bubbles.posted(message("com.shopee.vn", 7) { setContentTitle("Giảm giá"); setContentText("Mua ngay"); setCategory("promo") })
+        settle(300)
+        assertEquals(listOf("Lan", "Nhóm lớp", "Mẹ"), Bubbles.chats.map { it.title })
+        assertEquals(1, Bubbles.chats[0].unread)
+
+        // Chạm bong bóng thì mở bảng
+        tap(Bubbles.shown!!)
+        val i = shadowOf(app).nextStartedActivity
+        assertEquals("com.hien.launcher.BubbleActivity", i.component!!.className)
+        val me = Bubbles.chats[2]
+        val s = Robolectric.buildActivity(BubbleActivity::class.java, i.putExtra("chat", me.id)).setup()
+        settle(300)
+        val v = s.get().window.decorView
+        assertEquals("mở bảng thì bong bóng nhường chỗ", null, Bubbles.shown)
+        assertEquals(0, me.unread)
+        all(v).filterIsInstance<android.widget.EditText>().first().setText("Con về lúc 7 giờ")
+        all(v).first { it.contentDescription == "Gửi" }.performClick()
+        settle(300)
+        shot("71-bang-tro-chuyen", v)
+        val sent = shadowOf(app).broadcastIntents.last { it.action == "tra.loi" }
+        assertEquals("Con về lúc 7 giờ", android.app.RemoteInput.getResultsFromIntent(sent).getCharSequence("cau").toString())
+        assertTrue(me.lines.last().mine)
+        Bubbles.posted(talk("Mẹ", "Ừ, mẹ đợi", reply = back))
+        settle(300)
+        assertEquals("đang xem thì không tính là chưa đọc", 0, me.unread)
+        assertTrue(all(v).filterIsInstance<TextView>().any { it.text.toString() == "Ừ, mẹ đợi" })
+        s.pause().stop()
+        settle(300)
+        assertNotNull(Bubbles.shown)
+
+        // Đọc trong ứng dụng gốc thì bong bóng của cuộc đó mất
+        Bubbles.removed(Bubbles.chats.first { it.title == "Lan" }.note)
+        settle(3000)
+        assertEquals(2, Bubbles.chats.size)
+
+        // Kéo sang trái thì đậu ở mép trái, kéo vào dấu X thì bỏ hết
+        val h = Bubbles.shown!!
+        val (x, y) = mid(h)
+        swipe(x, y, 200f, y + 300)
+        settle()
+        assertFalse(Prefs.bubbleRight)
+        assertTrue(pos(h)[0] < 20)
+        shot("72-bong-bong-trai")
+        val (x2, y2) = mid(h)
+        swipe(x2, y2, a.root.width / 2f, a.root.height - a.dp(64).toFloat())
+        settle()
+        assertEquals(0, Bubbles.chats.size)
+        assertEquals(null, Bubbles.shown)
+        Bubbles.posted(talk("Mẹ", "Tin mới sau khi bỏ"))
+        assertEquals(1, Bubbles.chats.size)
+        Bubbles.clear()
+    }
+
+    @Test fun `bong bóng nổi tự ẩn khi mở ứng dụng ngân hàng`() {
+        Prefs.set("bubble", "all")
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        start()
+        Bubbles.posted(talk("Mẹ", "Alo"))
+        settle(300)
+        assertNotNull(Bubbles.shown)
+        assertFalse("nằm ở cửa sổ riêng", all().any { it === Bubbles.shown })
+        val bank = Apps.all.first { it.label == "Internet Banking" }
+        Bubbles.leaving(bank.pkg)
+        assertEquals(null, Bubbles.shown)
+        Bubbles.home()
+        assertNotNull(Bubbles.shown)
+        Bubbles.leaving(Apps.all.first { it.label == "Bản đồ" }.pkg)
+        assertNotNull(Bubbles.shown)
+        // Bị thu quyền thì lui về trong Hiên, không sập
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(false)
+        Bubbles.sync()
+        assertTrue(all().any { it === Bubbles.shown })
+        assertTrue(Bubbles.isQuiet("com.VCB", "VCB Digibank"))
+        assertTrue(Bubbles.isQuiet("la.gi.do", "Ngân hàng số"))
+        assertFalse(Bubbles.isQuiet("com.zing.zalo", "Zalo"))
+        Prefs.set("bubbleFlip", setOf("com.VCB", "com.zing.zalo"))
+        assertFalse(Bubbles.isQuiet("com.VCB", "VCB Digibank"))
+        assertTrue(Bubbles.isQuiet("com.zing.zalo", "Zalo"))
+        SettingsActivity.want = "bubble"
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v = s.get().window.decorView
+        shot("73-cai-dat-bong-bong", v)
+        fun press(t: String) { var x: View = all(v).filterIsInstance<TextView>().first { it.text.toString() == t }; while (!x.isClickable) x = x.parent as View; x.performClick(); settle() }
+        press("Ẩn khi mở ứng dụng ngân hàng")
+        shot("74-an-khi-mo", v)
+        s.get().onBackPressedDispatcher.onBackPressed()
+        settle()
+        press("Zalo")
+        assertTrue("com.zing.zalo" in Prefs.bubbleOff)
+        assertTrue(Bubbles.chats.isEmpty())
+        press("Tắt")
+        assertEquals("none", Prefs.bubble)
+    }
+
     private fun onEmptyPress() { a.onEmptyLongPress(200f, 200f); settle() }
 
     @Test fun `gỡ ứng dụng thì biểu tượng biến mất, dựng lại màn hình không mất bố cục`() {

@@ -139,6 +139,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         if (!CrashGuard.safeMode) widgets.start()
         tick()
         feed?.refresh()
+        Bubbles.home()
         if (request != null) root.post {
             val q = request
             if (q == null || root.width == 0) return@post
@@ -147,6 +148,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
                 "tasks", "notes" -> openBook(q)
                 "home" -> toast(this, "Nhấn giữ một ứng dụng để đổi biểu tượng")
                 "pages" -> managePages()
+                "bubble" -> Bubbles.demo()
                 "widgets" -> unlocked { showOverlay(WidgetPicker(this, p)) }
                 else -> unlocked { addBuiltin(Builtin.valueOf(q)) }
             }
@@ -172,6 +174,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
             WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperListener as WallpaperManager.OnColorsChangedListener)
         }
         safe("bỏ theo dõi đèn pin") { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
+        Bubbles.lost(root)
         if (current === this) current = null
         super.onDestroy()
     }
@@ -590,6 +593,9 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     }
 
     // Lớp phủ
+
+    /** Bong bóng chat nằm trên màn hình chính nhưng dưới ngăn ứng dụng. */
+    val bubbleLevel get() = root.indexOfChild(drawer)
 
     fun showOverlay(o: Overlay) {
         if (isFinishing || isDestroyed) return

@@ -27,8 +27,9 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var frame: LinearLayout
     /** Trang đang mở; "" là trang đầu. */
     private var screen = ""
+    private val up get() = when (screen) { "hidden" -> "drawer"; "quiet" -> "bubble"; else -> "" }
     private val back = object : OnBackPressedCallback(false) {
-        override fun handleOnBackPressed() = show(if (screen == "hidden") "drawer" else "")
+        override fun handleOnBackPressed() = show(up)
     }
 
     /** Phần trên trong suốt để thấy hình nền thật, phần dưới là tấm cài đặt bo góc. */
@@ -70,7 +71,7 @@ class SettingsActivity : ComponentActivity() {
     private var fresh = true
     override fun onResume() {
         super.onResume()
-        if (!fresh && screen != "hidden") { // hình nền hay launcher mặc định có thể vừa đổi
+        if (!fresh && screen != "hidden" && screen != "quiet") { // hình nền hay launcher mặc định có thể vừa đổi
             Palette.forget()
             look?.reload()
             main()
@@ -150,6 +151,8 @@ class SettingsActivity : ComponentActivity() {
             "dock" -> sub("Dock", HOME, ::dockPage)
             "drawer" -> sub("Danh sách ứng dụng", LIST, ::drawer)
             "gestures" -> sub("Cử chỉ và thông báo", NONE, ::gestures)
+            "bubble" -> sub("Bong bóng chat", NONE, ::bubble)
+            "quiet" -> quietApps()
             "about" -> sub("Sao lưu và thông tin", NONE, ::about)
             else -> hiddenApps()
         }
@@ -241,6 +244,7 @@ class SettingsActivity : ComponentActivity() {
                 line(R.drawable.ic_grid, "Lưới và trang", "Lưới ${Prefs.cols} × ${Prefs.rows}, trang, hiệu ứng") { show("home") }
                 line(R.drawable.ic_dock, "Dock", DOCKS[dockKind()]) { show("dock") }
                 line(R.drawable.ic_gesture, "Cử chỉ và thông báo", "Chạm đúp: ${Gestures.title(Prefs.doubleTap).lowercase(VI)}") { show("gestures") }
+                line(R.drawable.ic_sms, "Bong bóng chat", BUBBLES.first { it.first == Prefs.bubble }.second) { show("bubble") }
                 line(R.drawable.ic_backup, "Sao lưu và thông tin", "Phiên bản ${BuildConfig.VERSION_NAME}") { show("about") }
             }
         }
@@ -451,6 +455,54 @@ class SettingsActivity : ComponentActivity() {
         section(col, "Thông báo") { badgeLine() }
     }
 
+    private fun bubble(col: LinearLayout) {
+        val k = Blocks(this, p)
+        val mode = Prefs.bubble
+        section(col, "Hiện ở đâu") {
+            addView(k.chips(BUBBLES.map { it.second }, BUBBLES.indexOfFirst { it.first == mode }) {
+                Prefs.set("bubble", BUBBLES[it].first)
+                Bubbles.sync()
+                main()
+                if (it > 0) { if (!Badges.allowed(this@SettingsActivity)) askChats() else { rebind(); BadgeService.adopt(); if (it == 2 && !Bubbles.canFloat(this@SettingsActivity)) askFloat() } }
+            }, lp(MATCH, WRAP, l = dp(12), t = dp(6), r = dp(12), b = dp(10)))
+            addView(context.label(when (mode) {
+                "home" -> "Có tin mới thì bong bóng hiện trên màn hình chính Hiên. Cách này không cần quyền nổi trên ứng dụng khác."
+                "all" -> "Bong bóng nổi trên mọi ứng dụng và tự ẩn khi bạn mở ứng dụng ngân hàng từ Hiên."
+                else -> "Có tin nhắn mới từ Zalo, Messenger, Telegram và ứng dụng chat khác thì hiện bong bóng. Chạm để đọc và trả lời ngay."
+            }, 14, p.dim, lines = 5).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(12), r = dp(12), b = dp(6)))
+            if (mode == "none") return@section
+            if (!Badges.allowed(context)) line(R.drawable.ic_bell, "Chưa nhận được tin nhắn", "Chạm để cho Hiên truy cập thông báo") { askChats() }
+            if (mode == "all" && !Bubbles.canFloat(context)) line(R.drawable.ic_info, "Chưa nổi được trên ứng dụng khác", "Chạm để cấp quyền. Tới lúc đó bong bóng chỉ hiện trong Hiên") { askFloat() }
+            line(R.drawable.ic_tap, "Xem thử một bong bóng", "Về màn hình chính và hiện bong bóng mẫu") { ask("bubble") }
+        }
+        if (mode == "none") return
+        section(col, "Tùy chỉnh") {
+            addView(k.slider("Cỡ bong bóng", (44..72 step 4).toList(), Prefs.bubbleSize, { "$it" }) { Prefs.set("bubbleSize", it); Bubbles.rebuild() })
+            switch(R.drawable.ic_text, "Hiện trước nội dung tin", "Dòng chữ cạnh bong bóng, tự ẩn sau vài giây", "bubblePeek", Prefs.bubblePeek)
+            if (mode == "all") line(R.drawable.ic_lock, "Ẩn khi mở ứng dụng ngân hàng", Apps.all.count { Bubbles.isQuiet(it.pkg, it.label) }.let { if (it == 0) "Chưa chọn ứng dụng nào" else "Đang chọn $it ứng dụng" }) { show("quiet") }
+        }
+        val chats = Apps.all.filter { it.pkg in Bubbles.KNOWN || it.pkg in Prefs.bubbleSeen }.distinctBy { it.pkg }
+        if (chats.isNotEmpty()) section(col, "Nhận tin từ") {
+            for (a in chats) {
+                val on = a.pkg !in Prefs.bubbleOff
+                val r = line(R.drawable.ic_sms, a.label, null, context.toggle(on, p)) {
+                    Prefs.set("bubbleOff", if (on) Prefs.bubbleOff + a.pkg else Prefs.bubbleOff - a.pkg)
+                    if (on) Bubbles.chats.filter { it.pkg == a.pkg }.forEach(Bubbles::drop)
+                    main()
+                }
+                ViewCompat.setStateDescription(r, if (on) "Đang bật" else "Đang tắt")
+                val img = (r as LinearLayout).getChildAt(0) as ImageView
+                IconCache.load(a.key) { img.imageTintList = null; img.setImageBitmap(it) }
+            }
+        }
+    }
+
+    /** Máy đôi khi quên nối lại dịch vụ đọc thông báo sau khi nâng cấp ứng dụng. */
+    private fun rebind() = safe("nối lại dịch vụ thông báo") {
+        android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, BadgeService::class.java))
+        BadgeService.recount()
+    }
+
     private fun about(col: LinearLayout) {
         section(col, "Dữ liệu") {
             line(R.drawable.ic_backup, "Sao lưu", "Lưu bố cục, cài đặt, việc cần làm và ghi chú ra một tệp") {
@@ -528,10 +580,7 @@ class SettingsActivity : ComponentActivity() {
         choose("Báo thông báo trên biểu tượng", BADGES.map { it.second }, at) {
             Prefs.set("badges", BADGES[it].first)
             main()
-            if (it > 0 && !ok) askBadges() else if (ok) safe("đếm lại") {
-                android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(this, BadgeService::class.java))
-                BadgeService.recount()
-            }
+            if (it > 0 && !ok) askBadges() else if (ok) rebind()
         }
     }
 
@@ -543,6 +592,7 @@ class SettingsActivity : ComponentActivity() {
         private const val LIST = 2
         private val STYLES = listOf("abc" to "Mỗi chữ cái một hàng", "list" to "Mỗi dòng một ứng dụng", "grid" to "Lưới liền")
         private val DOCKS = listOf("Đơn giản", "Có nền", "Hai nấc")
+        private val BUBBLES = listOf("none" to "Tắt", "home" to "Trong Hiên", "all" to "Mọi ứng dụng")
         private val BADGES = listOf("none" to "Tắt", "dot" to "Chấm đỏ", "number" to "Số thông báo")
     }
 
@@ -587,13 +637,21 @@ class SettingsActivity : ComponentActivity() {
 
     // Ứng dụng ẩn
 
+    private fun hiddenApps() = appList("Ứng dụng ẩn", "Ứng dụng được đánh dấu sẽ không hiện trong ngăn ứng dụng. Gõ đủ tên khi tìm kiếm vẫn mở được.", "Đang ẩn", "Đang hiện", Apps.all, { it.key in Prefs.hidden }) {
+        Prefs.setHidden(if (it.key in Prefs.hidden) Prefs.hidden - it.key else Prefs.hidden + it.key)
+    }
+
+    private fun quietApps() = appList("Ẩn bong bóng khi mở", "Mở một ứng dụng được đánh dấu từ Hiên thì bong bóng tự ẩn, về lại Hiên thì hiện ra. Hiên tự đánh dấu các ứng dụng ngân hàng nhận ra được.", "Đang ẩn bong bóng", "Không ẩn",
+        Apps.all.distinctBy { it.pkg }.let { l -> l.filter { Bubbles.isQuiet(it.pkg, it.label) }.let { on -> on + (l - on.toSet()) } }, { Bubbles.isQuiet(it.pkg, it.label) }) {
+        Prefs.set("bubbleFlip", if (it.pkg in Prefs.bubbleFlip) Prefs.bubbleFlip - it.pkg else Prefs.bubbleFlip + it.pkg)
+    }
+
     @SuppressLint("NotifyDataSetChanged")
-    private fun hiddenApps() {
-        page("Ứng dụng ẩn", NONE) { show("drawer") }
+    private fun appList(title: String, note: String, yes: String, no: String, apps: List<AppInfo>, on: (AppInfo) -> Boolean, flip: (AppInfo) -> Unit) {
+        page(title, NONE) { show(up) }
         scroll = null
         val col = column()
-        col.addView(label("Ứng dụng được đánh dấu sẽ không hiện trong ngăn ứng dụng. Gõ đủ tên khi tìm kiếm vẫn mở được.", 14, p.dim, lines = 4), lp(MATCH, WRAP, l = dp(20), t = dp(20), r = dp(20), b = dp(8)))
-        val apps = Apps.all
+        col.addView(label(note, 14, p.dim, lines = 4), lp(MATCH, WRAP, l = dp(20), t = dp(20), r = dp(20), b = dp(8)))
         val list = RecyclerView(this)
         list.layoutManager = LinearLayoutManager(this)
         list.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -616,11 +674,10 @@ class SettingsActivity : ComponentActivity() {
                 img.setImageDrawable(null)
                 IconCache.load(a.key) { if (img.tag == a.key) img.setImageBitmap(it) }
                 (r.getChildAt(1) as TextView).text = a.label
-                val on = a.key in Prefs.hidden
-                r.getChildAt(2).isSelected = on
-                ViewCompat.setStateDescription(r, if (on) "Đang ẩn" else "Đang hiện")
+                r.getChildAt(2).isSelected = on(a)
+                ViewCompat.setStateDescription(r, if (on(a)) yes else no)
                 r.setOnClickListener {
-                    Prefs.setHidden(if (a.key in Prefs.hidden) Prefs.hidden - a.key else Prefs.hidden + a.key)
+                    flip(a)
                     notifyItemChanged(i)
                 }
             }
@@ -698,7 +755,7 @@ class SettingsActivity : ComponentActivity() {
 /** Tệp sao lưu: một JSON gồm bố cục, cài đặt và sổ tay. Tiện ích không mang theo được nên bị bỏ ra. */
 object Backup {
     private val KEYS = listOf("theme", "accent", "iconShape", "iconSize", "labels", "labelSize", "iconPack", "iconStyle", "badges", "dots", "effect", "statusBar", "doubleTap", "dockAlpha", "dockLabels", "drawerAlpha", "cols", "rows", "locked", "feed", "swipeDown",
-        "dockCols", "dockExpand", "drawerCols", "drawerList", "drawerStyle", "drawerSort", "drawerLetters", "drawerIcon", "drawerText", "clockStyle", "clockWeather", "clockLunar", "feedCards", "drawerRecent", "city")
+        "dockCols", "dockExpand", "drawerCols", "drawerList", "drawerStyle", "drawerSort", "drawerLetters", "drawerIcon", "drawerText", "clockStyle", "clockWeather", "clockLunar", "feedCards", "drawerRecent", "city", "bubble", "bubbleSize", "bubblePeek")
 
     fun create(ctx: android.content.Context): String {
         val store = LayoutStore(ctx).also { it.load() }

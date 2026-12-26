@@ -38,6 +38,14 @@ class BadgeService : NotificationListenerService() {
         @android.annotation.SuppressLint("StaticFieldLeak")
         private var live: BadgeService? = null
         fun recount() { live?.soon() }
+        fun cancel(key: String) { safe("gỡ thông báo đã mở") { live?.cancelNotification(key) } }
+
+        /** Vừa bật bong bóng thì dùng luôn các tin mới tới trong nửa giờ qua. */
+        fun adopt() {
+            val s = live ?: return
+            val now = System.currentTimeMillis()
+            safe("đọc thông báo đang có") { s.activeNotifications }?.filter { now - it.postTime < 1_800_000 }?.sortedBy { it.postTime }?.forEach { Bubbles.posted(it, s.loud(it)) }
+        }
     }
 
     private val count = Runnable {
@@ -63,10 +71,23 @@ class BadgeService : NotificationListenerService() {
         Exec.main.postDelayed(count, 200)
     }
 
-    override fun onListenerConnected() { live = this; soon() }
+    /** Cuộc trò chuyện đã tắt tiếng hay đang bật Không làm phiền thì không hiện bong bóng mới. */
+    private fun loud(s: StatusBarNotification): Boolean {
+        val r = Ranking()
+        if (safe("xếp hạng thông báo") { currentRanking.getRanking(s.key, r) } != true) return true
+        return r.matchesInterruptionFilter() && r.importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT
+    }
+
+    override fun onListenerConnected() { live = this; soon(); adopt() }
     override fun onListenerDisconnected() { live = null; Badges.set(emptyMap()) }
-    override fun onNotificationPosted(s: StatusBarNotification?) = soon()
-    override fun onNotificationRemoved(s: StatusBarNotification?) = soon()
+    override fun onNotificationPosted(s: StatusBarNotification?) {
+        soon()
+        if (s != null && Prefs.bubble != "none") Bubbles.posted(s, loud(s))
+    }
+    override fun onNotificationRemoved(s: StatusBarNotification?) {
+        soon()
+        if (s != null) Bubbles.removed(s.key)
+    }
     override fun onDestroy() {
         live = null
         Exec.main.removeCallbacks(count)
@@ -101,8 +122,16 @@ fun Activity.askLock() {
     }
 }
 
-fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang tiếp theo, bật Hiên để hiện chấm báo trên biểu tượng. Hiên chỉ đếm số thông báo của từng ứng dụng, không đọc hay lưu nội dung.$RESTRICTED", "Mở cài đặt") {
+fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang tiếp theo, bật Hiên để hiện chấm báo trên biểu tượng. Hiên chỉ đếm số thông báo của từng ứng dụng, không lưu nội dung. Tin nhắn chỉ được đọc khi bạn bật bong bóng chat.$RESTRICTED", "Mở cài đặt") {
     open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+}
+
+fun Activity.askChats() = confirm("Cho Hiên nhận tin nhắn mới", "Ở trang tiếp theo, bật Hiên. Bong bóng lấy tin từ thông báo của ứng dụng chat. Tin chỉ nằm trong bộ nhớ tạm để hiện bong bóng, Hiên không lưu và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {
+    open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+}
+
+fun Activity.askFloat() = confirm("Cho bong bóng nổi trên ứng dụng khác", "Ở trang tiếp theo, chọn Hiên rồi bật lên. Vài ứng dụng ngân hàng có thể không thích quyền này. Nếu gặp vậy, chọn lại \"Trong Hiên\" và tắt quyền này đi.$RESTRICTED", "Mở cài đặt") {
+    open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.fromParts("package", packageName, null)))
 }
 
 fun Activity.askUsage() = confirm("Cho Hiên xem thời gian dùng máy", "Ở trang tiếp theo, chọn Hiên rồi bật lên. Số liệu được tính ngay trên máy và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {

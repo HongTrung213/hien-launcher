@@ -41,6 +41,7 @@ class HienApp : Application() {
         Custom.init(this)
         IconCache.init(this)
         Apps.init(this)
+        Bubbles.init(this)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -111,6 +112,7 @@ object Prefs {
             is String -> putString(k, v)
             is Int -> putInt(k, v)
             is Boolean -> putBoolean(k, v)
+            is Set<*> -> putStringSet(k, v.mapTo(HashSet()) { it.toString() })
         }
     }.apply()
 
@@ -151,6 +153,17 @@ object Prefs {
     val clockLunar get() = bool("clockLunar", true)
     val feedCards get() = str("feedCards", "")
     val drawerRecent get() = bool("drawerRecent", false)
+    /** Bong bóng chat. none: tắt; home: chỉ trong màn hình Hiên; all: nổi trên mọi ứng dụng. */
+    val bubble get() = str("bubble", "none")
+    val bubbleSize get() = int("bubbleSize", 56, 44..72)
+    val bubblePeek get() = bool("bubblePeek", true)
+    val bubbleRight get() = bool("bubbleRight", true)
+    /** Độ cao đang đậu, phần nghìn của khoảng được phép. */
+    val bubbleY get() = int("bubbleY", 350, 0..1000)
+    val bubbleOff get() = set("bubbleOff")
+    val bubbleSeen get() = set("bubbleSeen")
+    val bubbleFlip get() = set("bubbleFlip")
+    private fun set(k: String): Set<String> = safe(k) { sp.getStringSet(k, emptySet())!!.toSet() } ?: emptySet()
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
     val wallDaily get() = bool("wallDaily", false)
     val city get() = str("city", "")
