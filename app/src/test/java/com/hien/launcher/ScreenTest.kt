@@ -882,6 +882,101 @@ class ScreenTest {
         Bubbles.clear()
     }
 
+    private fun past(q: String = "", pkg: String? = null): List<Past.Entry> {
+        var got: List<Past.Entry>? = null
+        Past.load(q, pkg, null, 500) { got = it }
+        settle(300)
+        return got!!
+    }
+
+    @Test fun `lịch sử thông báo lưu, tìm, lọc, che mã, xóa`() {
+        Past.posted(talk("Mẹ", "Đang tắt thì không lưu"))
+        assertTrue(past().isEmpty())
+        Prefs.set("history", true)
+        val chat = talk("Mẹ", "Tối nay về ăn cơm không con?", "Nhớ mua rau nhé")
+        Past.posted(chat)
+        Past.posted(chat) // đăng lại y nguyên thì không lưu thêm
+        assertEquals(listOf("Nhớ mua rau nhé", "Tối nay về ăn cơm không con?"), past().map { it.text })
+        val deal = { n: Int -> message("com.shopee.vn", 7) { setContentTitle("Giảm giá"); setContentText("Mua ngay, đợt $n") } }
+        Past.posted(deal(1)); Past.posted(deal(1)); Past.posted(deal(2))
+        assertEquals(2, past(pkg = "com.shopee.vn").size)
+        Past.posted(message("vn.bank", 8) { setContentTitle("Ngân hàng"); setContentText("Mã OTP của bạn là 482913, giao dịch 1,500,000 VND. Không đưa mã cho ai.") })
+        assertEquals("Mã OTP của bạn là ••••, giao dịch 1,500,000 VND. Không đưa mã cho ai.", past("ngan hang").single().text)
+        Past.posted(message("com.google.android.gm", 9) { setContentTitle("Đang tải"); setContentText("40%"); setProgress(100, 40, false) })
+        Past.posted(message("com.google.android.gm", 10) { setContentTitle("Đang phát"); setContentText("nhạc"); setOngoing(true) })
+        Prefs.set("historyOff", setOf("vn.news"))
+        Past.posted(message("vn.news", 11) { setContentTitle("Tin nóng"); setContentText("Không lưu") })
+        assertEquals(5, past().size)
+        assertEquals("tìm không dấu, nhiều từ, không cần đúng thứ tự", 1, past("rau mua").size)
+        Past.posted(message("com.google.android.gm", 12) { setStyle(android.app.Notification.BigTextStyle().bigText("Chào bạn, báo cáo tháng 12 đã xong. Bạn xem giúp phần chi phí ở trang 4 rồi phản hồi trước chiều thứ Sáu nhé. Cảm ơn bạn nhiều, có gì gọi cho mình.")); setContentTitle("Hoàng Anh"); setContentText("Chào bạn") })
+
+        val h = Robolectric.buildActivity(HistoryActivity::class.java).setup()
+        settle()
+        val v = h.get().window.decorView
+        shot("80-lich-su", v, false)
+        val seen = { all(v).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }.toList() }
+        assertTrue(seen().contains("Hôm nay") && seen().contains("Hoàng Anh"))
+        all(v).filterIsInstance<android.widget.EditText>().first().setText("an com")
+        settle()
+        assertTrue(seen().contains("Tối nay về ăn cơm không con?") && !seen().contains("Hoàng Anh"))
+        h.get().onBackPressedDispatcher.onBackPressed() // bỏ tìm trước, chưa đóng
+        settle()
+        assertFalse(h.get().isFinishing)
+        assertTrue(seen().contains("Hoàng Anh"))
+
+        // Xóa một tin rồi thông báo gốc báo lại thì không hiện trở lại
+        Past.delete(past("rau").single())
+        Past.posted(chat)
+        assertTrue(past("rau").isEmpty())
+        Past.deleteApp("com.shopee.vn")
+        assertTrue(past(pkg = "com.shopee.vn").isEmpty())
+        Past.clear()
+        Past.posted(chat)
+        assertTrue(past().isEmpty())
+        settle()
+        assertTrue("chưa có quyền thì nói rõ", seen().contains("Chưa đọc được thông báo"))
+        android.provider.Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "${app.packageName}/com.hien.launcher.BadgeService")
+        h.pause().stop().start().resume()
+        settle()
+        assertTrue(seen().contains("Chưa có thông báo nào"))
+        shot("81-lich-su-trong", v, false)
+        h.pause().stop().destroy()
+
+        Prefs.set("theme", "dark")
+        Past.posted(message("com.shopee.vn", 70) { setContentTitle("Đơn hàng"); setContentText("Shipper đang tới") })
+        settle()
+        val dark = Robolectric.buildActivity(HistoryActivity::class.java).setup()
+        settle()
+        shot("82-lich-su-toi", dark.get().window.decorView, false)
+        dark.pause().stop().destroy()
+        Prefs.set("theme", "light")
+        SettingsActivity.want = "history"
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        shot("83-cai-dat-lich-su", s.get().window.decorView)
+        s.pause().stop().destroy()
+    }
+
+    @Test fun `lịch sử thông báo cũ quá hạn thì bị xóa, danh sách dài nạp dần`() {
+        Prefs.set("history", true)
+        val now = System.currentTimeMillis()
+        for (i in 0 until 230) Past.posted(message("vn.news", 1000 + i) { setContentTitle("Tin $i"); setContentText("Nội dung $i") })
+        assertEquals(230, past().size)
+        val me = android.app.Person.Builder().setName("Tôi").build()
+        Past.posted(message("com.zing.zalo", 3) { setStyle(android.app.Notification.MessagingStyle(me).addMessage("Tin cũ", now - 20 * 86_400_000L, android.app.Person.Builder().setName("Lan").build())) })
+        assertEquals(1, past("tin cu").size)
+        Prefs.set("historyDays", 7)
+        Past.trim()
+        assertEquals(0, past("tin cu").size)
+        val h = Robolectric.buildActivity(HistoryActivity::class.java).setup()
+        settle()
+        val list = all(h.get().window.decorView).filterIsInstance<androidx.recyclerview.widget.RecyclerView>().single()
+        assertEquals(101, list.adapter!!.itemCount)
+        repeat(3) { list.scrollToPosition(list.adapter!!.itemCount - 1); settle(300); list.scrollBy(0, 1); list.scrollBy(0, -3); settle(300) }
+        assertEquals(231, list.adapter!!.itemCount)
+        h.pause().stop().destroy()
+    }
+
     @Test fun `bong bóng nổi tự ẩn khi mở ứng dụng ngân hàng`() {
         Prefs.set("bubble", "all")
         org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)

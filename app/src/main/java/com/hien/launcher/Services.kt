@@ -41,11 +41,17 @@ class BadgeService : NotificationListenerService() {
         val connected get() = live != null
         fun cancel(key: String) { safe("gỡ thông báo đã mở") { live?.cancelNotification(key) } }
 
+        /** Các thông báo đang nằm trên máy cũng được đưa vào lịch sử; cái đã lưu rồi thì sổ tự bỏ qua. */
+        fun remember() {
+            val s = live ?: return
+            if (Prefs.history) safe("đọc thông báo đang có") { s.activeNotifications }?.sortedBy { it.postTime }?.forEach { s.pass(it, Past::posted) }
+        }
+
         /** Vừa bật bong bóng thì dùng luôn các tin mới tới trong nửa giờ qua. */
         fun adopt() {
             val s = live ?: return
             val now = System.currentTimeMillis()
-            safe("đọc thông báo đang có") { s.activeNotifications }?.filter { now - it.postTime < 1_800_000 }?.sortedBy { it.postTime }?.forEach { s.pass(it) }
+            safe("đọc thông báo đang có") { s.activeNotifications }?.filter { now - it.postTime < 1_800_000 }?.sortedBy { it.postTime }?.forEach { s.pass(it, s::bubble) }
         }
     }
 
@@ -79,24 +85,31 @@ class BadgeService : NotificationListenerService() {
         return r.matchesInterruptionFilter() && r.importance >= android.app.NotificationManager.IMPORTANCE_DEFAULT
     }
 
-    override fun onListenerConnected() { live = this; soon(); adopt() }
+    override fun onListenerConnected() { live = this; soon(); adopt(); remember() }
     override fun onListenerDisconnected() { live = null; Badges.set(emptyMap()) }
     override fun onNotificationPosted(s: StatusBarNotification?) {
         soon()
-        if (s != null && Prefs.bubble != "none") pass(s)
+        if (s != null && Prefs.bubble != "none") pass(s, ::bubble)
+        if (s != null && Prefs.history) pass(s, Past::posted)
     }
 
     /** Có ứng dụng chỉ đăng một thông báo "tóm tắt nhóm" mà không có thông báo con; chờ một nhịp rồi mới biết chắc. */
-    private fun pass(s: StatusBarNotification) {
-        if (s.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) return Bubbles.posted(s, loud(s))
+    private fun pass(s: StatusBarNotification, to: (StatusBarNotification, Boolean) -> Unit) {
+        if (s.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) return to(s, false)
         Exec.main.postDelayed({
             val all = safe("đọc nhóm thông báo") { activeNotifications } ?: return@postDelayed
-            if (all.any { it.key == s.key && it.postTime == s.postTime } && all.none { it.key != s.key && it.groupKey == s.groupKey }) Bubbles.posted(s, loud(s), alone = true)
+            if (all.any { it.key == s.key && it.postTime == s.postTime } && all.none { it.key != s.key && it.groupKey == s.groupKey }) to(s, true)
         }, 700)
     }
+
+    private fun bubble(s: StatusBarNotification, alone: Boolean) = Bubbles.posted(s, loud(s), alone)
+
     override fun onNotificationRemoved(s: StatusBarNotification?) {
         soon()
-        if (s != null) Bubbles.removed(s.key)
+        if (s != null) {
+            Bubbles.removed(s.key)
+            Past.removed(s.key)
+        }
     }
     override fun onDestroy() {
         live = null
@@ -132,11 +145,15 @@ fun Activity.askLock() {
     }
 }
 
-fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang tiếp theo, bật Hiên để hiện chấm báo trên biểu tượng. Hiên chỉ đếm số thông báo của từng ứng dụng, không lưu nội dung. Tin nhắn chỉ được đọc khi bạn bật bong bóng chat.$RESTRICTED", "Mở cài đặt") {
+fun Activity.askBadges() = confirm("Cho Hiên đếm thông báo", "Ở trang tiếp theo, bật Hiên để hiện chấm báo trên biểu tượng. Chấm báo chỉ đếm số thông báo của từng ứng dụng. Nội dung chỉ được đọc khi bạn bật bong bóng chat hoặc lịch sử thông báo.$RESTRICTED", "Mở cài đặt") {
     open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
 }
 
-fun Activity.askChats() = confirm("Cho Hiên nhận tin nhắn mới", "Ở trang tiếp theo, bật Hiên. Bong bóng lấy tin từ thông báo của ứng dụng chat. Tin chỉ nằm trong bộ nhớ tạm để hiện bong bóng, Hiên không lưu và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {
+fun Activity.askChats() = confirm("Cho Hiên nhận tin nhắn mới", "Ở trang tiếp theo, bật Hiên. Bong bóng lấy tin từ thông báo của ứng dụng chat. Bong bóng chỉ giữ tin trong bộ nhớ tạm và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {
+    open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+}
+
+fun Activity.askHistory() = confirm("Cho Hiên đọc thông báo", "Ở trang tiếp theo, bật Hiên. Từ lúc đó thông báo mới được lưu vào lịch sử, chỉ nằm trên máy này và không gửi đi đâu.$RESTRICTED", "Mở cài đặt") {
     open(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
 }
 
@@ -150,7 +167,7 @@ fun Activity.askUsage() = confirm("Cho Hiên xem thời gian dùng máy", "Ở t
 
 /** Những việc gán được cho cử chỉ. */
 object Gestures {
-    val ACTIONS = listOf("none" to "Không làm gì", "lock" to "Khóa màn hình", "notifications" to "Mở thông báo", "quick" to "Mở cài đặt nhanh",
+    val ACTIONS = listOf("none" to "Không làm gì", "lock" to "Khóa màn hình", "notifications" to "Mở thông báo", "history" to "Xem lịch sử thông báo", "quick" to "Mở cài đặt nhanh",
         "search" to "Mở tìm kiếm", "drawer" to "Mở danh sách ứng dụng", "dock" to "Mở rộng dock", "feed" to "Mở trang bên trái", "tasks" to "Mở việc cần làm", "note" to "Viết ghi chú mới", "weather" to "Xem thời tiết", "wall" to "Đổi hình nền kế tiếp", "app" to "Mở một ứng dụng…")
 
     fun title(value: String) = if (value.startsWith("app:")) "Mở ${Apps.get(value.substring(4))?.label ?: "ứng dụng đã gỡ"}" else ACTIONS.find { it.first == value }?.second ?: "Không làm gì"

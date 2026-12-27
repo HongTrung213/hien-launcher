@@ -16,6 +16,9 @@
     <style name="Settings" parent="Launcher">
         <item name="android:windowBackground">@android:color/transparent</item>
     </style>
+    <style name="Plain" parent="Base">
+        <item name="android:windowNoTitle">true</item>
+    </style>
     <style name="Bubble" parent="Base">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

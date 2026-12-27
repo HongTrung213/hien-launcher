@@ -59,6 +59,15 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
             box.addView(it)
             if (!on) it.visibility = GONE
         }
+        if (Prefs.history) box.addView(host.row {
+            background = host.ripple(p.card, dp(22).toFloat(), p.dark)
+            minimumHeight = dp(56)
+            setPadding(dp(16), 0, dp(16), 0)
+            addView(host.icon(R.drawable.ic_history, p.accent), lp(dp(20), dp(20), r = dp(10)))
+            addView(host.label("Lịch sử thông báo", 16, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+            addView(host.icon(R.drawable.ic_chevron, p.dim), lp(dp(20), dp(20)))
+            setOnClickListener { host.openHistory() }
+        }, lp(MATCH, WRAP, t = dp(12)))
         box.addView(host.pill("Sắp xếp trang này", p) { host.openSettings("feed") }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(MATCH, dp(48), t = dp(12)))
         addView(box)
     }

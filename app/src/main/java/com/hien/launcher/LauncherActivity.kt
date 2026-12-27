@@ -705,6 +705,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         when (what) {
             "notifications" -> if (!statusPanel("expandNotificationsPanel")) openSearch()
             "quick" -> if (!statusPanel("expandSettingsPanel")) open(Intent(Settings.ACTION_SETTINGS))
+            "history" -> openHistory()
             "search" -> openSearch()
             "drawer" -> if (onSwipeUpStart()) drawer.settle(true)
             "dock" -> dock.settle(true)
@@ -732,6 +733,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     }
 
     fun openWallpaper() = open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Chọn hình nền"))
+    fun openHistory() = open(Intent(this, HistoryActivity::class.java))
     fun openSettings(screen: String = "") {
         SettingsActivity.want = screen
         open(Intent(this, SettingsActivity::class.java))

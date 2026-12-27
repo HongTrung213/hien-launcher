@@ -42,6 +42,7 @@ class HienApp : Application() {
         IconCache.init(this)
         Apps.init(this)
         Bubbles.init(this)
+        Past.init(this)
     }
 
     override fun onTrimMemory(level: Int) {
@@ -167,6 +168,11 @@ object Prefs {
     val bubbleFlip get() = set("bubbleFlip")
     private fun set(k: String): Set<String> = safe(k) { sp.getStringSet(k, emptySet())!!.toSet() } ?: emptySet()
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()
+    /** Lịch sử thông báo: bật lưu, giữ bao nhiêu ngày, che mã OTP, các ứng dụng không lưu. */
+    val history get() = bool("history", false)
+    val historyDays get() = int("historyDays", 30, 1..365)
+    val historyMask get() = bool("historyMask", true)
+    val historyOff get() = set("historyOff")
     val wallDaily get() = bool("wallDaily", false)
     val city get() = str("city", "")
     val calendar get() = bool("calendar", false)
@@ -176,5 +182,5 @@ object Prefs {
 
     /** Dấu vân tay của mọi tùy chọn ảnh hưởng tới giao diện; đổi thì màn hình chính dựng lại. */
     fun signature() = listOf(theme, accent, iconShape, iconSize, labels, cols, rows, feed, dockCols, dockExpand,
-        drawerCols, drawerStyle, drawerSort, drawerLetters, drawerIcon, drawerText, clockStyle, clockWeather, clockLunar, feedCards, drawerRecent, hidden.sorted(), city, calendar, locked, iconPack, iconStyle, labelSize, dockLabels, badges, dots, effect, statusBar, dockAlpha, drawerAlpha, sp.getInt("restored", 0)).toString()
+        drawerCols, drawerStyle, drawerSort, drawerLetters, drawerIcon, drawerText, clockStyle, clockWeather, clockLunar, feedCards, drawerRecent, hidden.sorted(), city, calendar, locked, iconPack, iconStyle, labelSize, dockLabels, badges, dots, effect, statusBar, dockAlpha, drawerAlpha, history, sp.getInt("restored", 0)).toString()
 }

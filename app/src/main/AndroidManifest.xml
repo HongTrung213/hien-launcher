@@ -95,6 +95,13 @@
             android:theme="@style/Bubble"
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false"
+            android:label="@string/history_name"
+            android:theme="@style/Plain"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -104,7 +111,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Đếm thông báo cho chấm báo; đọc tin nhắn khi bật bong bóng chat, chỉ giữ trong bộ nhớ tạm -->
+        <!-- Đếm thông báo cho chấm báo; đọc nội dung khi bật bong bóng chat (chỉ giữ trong bộ nhớ tạm) hoặc lịch sử thông báo (lưu trên máy) -->
         <service
             android:name=".BadgeService"
             android:exported="true"

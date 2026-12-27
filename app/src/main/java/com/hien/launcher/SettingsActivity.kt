@@ -27,7 +27,7 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var frame: LinearLayout
     /** Trang đang mở; "" là trang đầu. */
     private var screen = ""
-    private val up get() = when (screen) { "hidden" -> "drawer"; "quiet" -> "bubble"; else -> "" }
+    private val up get() = when (screen) { "hidden" -> "drawer"; "quiet" -> "bubble"; "past" -> "history"; else -> "" }
     private val back = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = show(up)
     }
@@ -71,7 +71,7 @@ class SettingsActivity : ComponentActivity() {
     private var fresh = true
     override fun onResume() {
         super.onResume()
-        if (!fresh && screen != "hidden" && screen != "quiet") { // hình nền hay launcher mặc định có thể vừa đổi
+        if (!fresh && screen != "hidden" && screen != "quiet" && screen != "past") { // hình nền hay launcher mặc định có thể vừa đổi
             Palette.forget()
             look?.reload()
             main()
@@ -153,6 +153,8 @@ class SettingsActivity : ComponentActivity() {
             "gestures" -> sub("Cử chỉ và thông báo", NONE, ::gestures)
             "bubble" -> sub("Bong bóng chat", NONE, ::bubble)
             "quiet" -> quietApps()
+            "history" -> sub("Lịch sử thông báo", NONE, ::history)
+            "past" -> pastApps()
             "about" -> sub("Sao lưu và thông tin", NONE, ::about)
             else -> hiddenApps()
         }
@@ -245,6 +247,7 @@ class SettingsActivity : ComponentActivity() {
                 line(R.drawable.ic_dock, "Dock", DOCKS[dockKind()]) { show("dock") }
                 line(R.drawable.ic_gesture, "Cử chỉ và thông báo", "Chạm đúp: ${Gestures.title(Prefs.doubleTap).lowercase(VI)}") { show("gestures") }
                 line(R.drawable.ic_sms, "Bong bóng chat", BUBBLES.first { it.first == Prefs.bubble }.second) { show("bubble") }
+                line(R.drawable.ic_history, "Lịch sử thông báo", if (Prefs.history) "Đang lưu, giữ ${Prefs.historyDays} ngày" else "Tắt") { show("history") }
                 line(R.drawable.ic_backup, "Sao lưu và thông tin", "Phiên bản ${BuildConfig.VERSION_NAME}") { show("about") }
             }
         }
@@ -515,6 +518,33 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
+    private fun history(col: LinearLayout) {
+        val k = Blocks(this, p)
+        val on = Prefs.history
+        section(col, "Lưu thông báo") {
+            val r = line(R.drawable.ic_history, "Lưu lịch sử thông báo", "Chỉ lưu trên máy này, không gửi đi đâu", context.toggle(on, p)) { Past.turn(this@SettingsActivity, !on); main() }
+            ViewCompat.setStateDescription(r, if (on) "Đang bật" else "Đang tắt")
+            if (on && !Badges.allowed(context)) line(R.drawable.ic_bell, "Chưa đọc được thông báo", "Chạm để cho Hiên truy cập thông báo") { askHistory() }
+            line(R.drawable.ic_page, "Xem lịch sử", "Cũng gán được cho cử chỉ chạm đúp hay vuốt xuống") { open(Intent(context, HistoryActivity::class.java)) }
+        }
+        section(col, "Giữ trong bao lâu") {
+            val days = listOf(7, 30, 90)
+            addView(k.chips(days.map { "$it ngày" }, days.indexOf(Prefs.historyDays)) { i ->
+                fun apply() { Prefs.set("historyDays", days[i]); Past.trim(); main() }
+                if (days[i] < Prefs.historyDays) confirm("Chỉ giữ ${days[i]} ngày?", "Thông báo cũ hơn ${days[i]} ngày sẽ bị xóa ngay.", "Đồng ý") { apply() } else apply()
+            }, lp(MATCH, WRAP, l = dp(12), t = dp(6), r = dp(12), b = dp(6)))
+        }
+        section(col, "Riêng tư") {
+            switch(R.drawable.ic_lock, "Che mã OTP", "Dãy số trong tin báo mã xác thực được thay bằng dấu chấm trước khi lưu", "historyMask", Prefs.historyMask)
+            line(R.drawable.ic_apps, "Chọn ứng dụng được lưu", if (Prefs.historyOff.isEmpty()) "Đang lưu mọi ứng dụng" else "Đang bỏ qua ${Prefs.historyOff.size} ứng dụng") { show("past") }
+            line(R.drawable.ic_delete, "Xóa toàn bộ lịch sử", "Thông báo đang có trên thanh trạng thái không bị ảnh hưởng") { confirm("Xóa toàn bộ lịch sử?", "Các thông báo đã lưu trong Hiên sẽ mất hẳn.", "Xóa hết") { Past.clear { toast(this@SettingsActivity, "Đã xóa lịch sử") } } }
+        }
+    }
+
+    private fun pastApps() = appList("Ứng dụng được lưu", "Tắt một ứng dụng thì thông báo mới của nó không vào lịch sử nữa. Thông báo đã lưu từ trước vẫn còn.", "Đang lưu", "Không lưu", Apps.all.distinctBy { it.pkg }, { it.pkg !in Prefs.historyOff }) {
+        Prefs.set("historyOff", if (it.pkg in Prefs.historyOff) Prefs.historyOff - it.pkg else Prefs.historyOff + it.pkg)
+    }
+
     private fun checkBubbles() {
         if (!Badges.allowed(this)) return askChats()
         val state = if (BadgeService.connected) "Dịch vụ đọc thông báo đang chạy." else {
@@ -783,7 +813,7 @@ class SettingsActivity : ComponentActivity() {
 /** Tệp sao lưu: một JSON gồm bố cục, cài đặt và sổ tay. Tiện ích không mang theo được nên bị bỏ ra. */
 object Backup {
     private val KEYS = listOf("theme", "accent", "iconShape", "iconSize", "labels", "labelSize", "iconPack", "iconStyle", "badges", "dots", "effect", "statusBar", "doubleTap", "dockAlpha", "dockLabels", "drawerAlpha", "cols", "rows", "locked", "feed", "swipeDown",
-        "dockCols", "dockExpand", "drawerCols", "drawerList", "drawerStyle", "drawerSort", "drawerLetters", "drawerIcon", "drawerText", "clockStyle", "clockWeather", "clockLunar", "feedCards", "drawerRecent", "city", "bubble", "bubbleSize", "bubblePeek")
+        "dockCols", "dockExpand", "drawerCols", "drawerList", "drawerStyle", "drawerSort", "drawerLetters", "drawerIcon", "drawerText", "clockStyle", "clockWeather", "clockLunar", "feedCards", "drawerRecent", "city", "bubble", "bubbleSize", "bubblePeek", "historyDays", "historyMask")
 
     fun create(ctx: android.content.Context): String {
         val store = LayoutStore(ctx).also { it.load() }
