@@ -36,7 +36,12 @@ import kotlin.math.hypot
 
 /** Một cuộc trò chuyện đang có thông báo. Chỉ nằm trong bộ nhớ tạm, không ghi ra đĩa. */
 class Chat(val id: String, val pkg: String, val serial: Long) {
-    class Line(val text: String, val who: String?, val at: Long, val mine: Boolean = false)
+    /** [picture] là ảnh đi kèm; [text] trống khi tin chỉ có ảnh. */
+    class Line(val text: String, val who: String?, val at: Long, val mine: Boolean = false) {
+        var picture: Bitmap? = null
+        var photo = false
+        val said get() = text.ifEmpty { if (photo) "Đã gửi một ảnh" else "Đã gửi một tệp" }
+    }
 
     var title = ""
     var group = false
@@ -46,6 +51,8 @@ class Chat(val id: String, val pkg: String, val serial: Long) {
     var icon: Bitmap? = null
     var open: PendingIntent? = null
     var reply: NotificationCompat.Action? = null
+    /** Các nút khác của thông báo, ví dụ Thích hay Đánh dấu đã đọc. */
+    var actions = emptyList<NotificationCompat.Action>()
     /** Khóa của thông báo gốc; bỏ trống ở bong bóng thử. */
     var note = ""
     var autoCancel = false
@@ -73,6 +80,7 @@ object Bubbles {
 
     /** Đang ở trong ứng dụng cần yên tĩnh (ngân hàng). */
     private var quiet = false
+    private var panel: PanelWindow? = null
     private var stack: BubbleStack? = null
     private var host: BubbleHost? = null
 
@@ -98,37 +106,61 @@ object Bubbles {
         Notification.CATEGORY_SYSTEM, Notification.CATEGORY_ERROR, Notification.CATEGORY_ALARM, Notification.CATEGORY_PROMO, "missed_call")
     private val COUNTED = Regex("\\s*\\(\\d+[^)]*\\)$")
 
-    fun posted(s: StatusBarNotification, loud: Boolean = true) {
+    /** [alone]: thông báo tóm tắt nhóm mà không có thông báo con, nên chính nó là tin nhắn. */
+    fun posted(s: StatusBarNotification, loud: Boolean = true, alone: Boolean = false) {
         if (Prefs.bubble == "none" || s.packageName == ctx.packageName || s.packageName in Prefs.bubbleOff) return
-        safe("đọc tin nhắn") { read(s, loud) }
+        val r = safe("đọc tin nhắn") { read(s, loud, alone) } ?: "không đọc được"
+        if (r.isNotEmpty()) log(s.packageName, r)
     }
 
-    private fun read(s: StatusBarNotification, loud: Boolean) {
+    /** Vài kết quả gần nhất để tự tìm lỗi trên máy thật. Chỉ ghi tên ứng dụng và lý do, không ghi nội dung. */
+    val journal = ArrayDeque<String>()
+    private fun log(pkg: String, what: String) {
+        journal.addFirst("${java.text.SimpleDateFormat("HH:mm", VI).format(java.util.Date())}  ${label(pkg)}: $what")
+        while (journal.size > 12) journal.removeLast()
+    }
+
+    /** Trả về kết quả cho nhật ký, trống nếu không đáng ghi. */
+    private fun read(s: StatusBarNotification, loud: Boolean, alone: Boolean): String {
         val n = s.notification
-        if (s.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || n.category in NOT_CHAT) return
+        if (s.isOngoing || (!alone && n.flags and Notification.FLAG_GROUP_SUMMARY != 0) || n.category in NOT_CHAT) return ""
         val style = safe("kiểu trò chuyện") { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }
-        if (style == null && n.category != Notification.CATEGORY_MESSAGE && s.packageName !in PURE) return
-        val said = style?.messages.orEmpty().map { m ->
+        if (style == null && n.category != Notification.CATEGORY_MESSAGE && s.packageName !in PURE) return ""
+        val sent = style?.historicMessages.orEmpty() + style?.messages.orEmpty()
+        val said = sent.map { m ->
             val mine = m.person == null || (m.person?.name != null && m.person?.name == style?.user?.name)
-            Chat.Line(m.text?.toString()?.ifBlank { null } ?: if (m.dataMimeType?.startsWith("image/") == true) "[Hình ảnh]" else "[Tệp đính kèm]", m.person?.name?.toString(), m.timestamp, mine)
+            Chat.Line(m.text?.toString().orEmpty().trim(), m.person?.name?.toString(), m.timestamp, mine).also { it.photo = m.dataMimeType?.startsWith("image/") == true }
         }
         val x = n.extras
         val name = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val title = (style?.conversationTitle?.toString() ?: said.lastOrNull { !it.mine }?.who ?: name).replace(COUNTED, "").ifBlank { label(s.packageName) }
         val fresh = said.ifEmpty {
             val t = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString()
-            if (t.isNullOrBlank()) return
-            listOf(Chat.Line(t, null, if (n.`when` > 0) n.`when` else s.postTime))
+            val at = if (n.`when` > 0) n.`when` else s.postTime
+            // Thông báo gộp kiểu "3 tin nhắn mới" để nội dung thật ở các dòng bên trong
+            val rows = x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }?.filter { it.isNotBlank() }.orEmpty()
+            if (rows.isNotEmpty() && (t.isNullOrBlank() || t.trim()[0].isDigit())) rows.map { Chat.Line(it, null, at) }
+            else if (t.isNullOrBlank()) return "thông báo không có chữ"
+            else listOf(Chat.Line(t, null, at))
         }
 
         val serial = Apps.serial(s.user)
         val thread = if (n.shortcutId != null) n.shortcutId else if (said.isNotEmpty()) s.key else "${s.key}/$title"
         val id = "${s.packageName}#$serial/$thread"
         val old = chats.find { it.id == id }
+        // Máy đang tự hiện bong bóng gốc của cuộc này thì Hiên nhường
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (n.bubbleMetadata != null && s.packageName !in Prefs.bubbleNative) Prefs.set("bubbleNative", Prefs.bubbleNative + s.packageName)
+            if (n.flags and Notification.FLAG_BUBBLE != 0) {
+                old?.let(::drop)
+                return "nhường cho bong bóng gốc của máy"
+            }
+        }
         val tail = fresh.last()
         val mark = "${tail.at.takeIf { said.isNotEmpty() } ?: 0}|${tail.text}"
         val isNew = last[id] != mark
-        if (old == null && (!isNew || tail.mine || !loud)) return
+        if (old == null && !loud) return "bỏ qua, thông báo này đang tắt tiếng hoặc máy bật Không làm phiền"
+        if (old == null && (!isNew || tail.mine)) return ""
         last[id] = mark
         if (s.packageName !in KNOWN && s.packageName !in Prefs.bubbleSeen) Prefs.set("bubbleSeen", Prefs.bubbleSeen + s.packageName)
 
@@ -141,16 +173,73 @@ object Bubbles {
         c.open = n.contentIntent
         c.autoCancel = n.flags and Notification.FLAG_AUTO_CANCEL != 0
         c.reply = replyOf(n)
+        c.actions = actionsOf(n)
         // Thông báo kiểu trò chuyện mang sẵn vài tin trước; loại thường chỉ có một tin nên phải nối dần
-        c.lines = (if (said.isNotEmpty()) said + c.lines.filter { it.mine && it.at > tail.at } else if (isNew) c.lines + tail else c.lines).takeLast(30)
+        val had = c.lines
+        for (l in fresh) l.picture = had.find { it.picture != null && it.at == l.at && it.text == l.text }?.picture
+        c.lines = join(had, fresh, said.isNotEmpty(), isNew).takeLast(60)
+        c.lines.filter { it.picture != null }.dropLast(8).forEach { it.picture = null } // giữ bộ nhớ gọn
         if (isNew && !tail.mine && c !== viewing) c.unread += if (old == null || said.isEmpty()) 1 else said.count { !it.mine && it.at > before }.coerceAtLeast(1)
         chats.remove(c)
         chats.add(0, c)
         picture(c, n, style)
+        photos(c, n, sent, fresh)
         if (isNew && !tail.mine) {
             changed(c)
             lookAround()
         } else changed()
+        return if (!isNew) "" else "hiện bong bóng, " + if (c.reply != null) "trả lời được" else "ứng dụng không cho trả lời từ thông báo"
+    }
+
+    /**
+     * Ghép tin mới vào những tin đã có. Thông báo kiểu trò chuyện luôn mang theo vài tin gần nhất,
+     * nên tin không còn được nhắc thì giữ lại, câu mình vừa gửi thì bỏ bản tạm khi ứng dụng đã báo lại câu đó.
+     */
+    fun join(had: List<Chat.Line>, fresh: List<Chat.Line>, talk: Boolean, isNew: Boolean): List<Chat.Line> {
+        if (!talk) return if (!isNew) had else had + fresh.filter { f -> fresh.size == 1 || had.none { !it.mine && it.text == f.text } }
+        val from = fresh.first().at
+        val told = fresh.filter { it.mine }.map { it.text }
+        // Trả lời xong, có ứng dụng chỉ báo lại vài tin và bỏ mất ảnh: tin nào thông báo mới không nhắc tới thì vẫn giữ
+        val keep = had.filter { o ->
+            if (fresh.any { it.at == o.at && it.mine == o.mine }) false
+            else if (o.mine) o.text !in told
+            else o.at < from || o.text.isEmpty() || fresh.none { !it.mine && it.text == o.text }
+        }
+        return (keep + fresh).sortedBy { it.at }
+    }
+
+    private fun actionsOf(n: Notification) = (0 until NotificationCompat.getActionCount(n)).mapNotNull { NotificationCompat.getAction(n, it) }.filter { a ->
+        a.actionIntent != null && a.remoteInputs.isNullOrEmpty() && !a.title.isNullOrBlank() && a.semanticAction != NotificationCompat.Action.SEMANTIC_ACTION_CALL
+    }.take(3)
+
+    /** Ảnh trong tin nhắn. Phải đọc ngay, vì thông báo mất thì quyền xem ảnh cũng mất. */
+    private fun photos(c: Chat, n: Notification, sent: List<NotificationCompat.MessagingStyle.Message>, lines: List<Chat.Line>) {
+        val jobs = sent.zip(lines).filter { (m, l) -> l.picture == null && m.dataUri != null && m.dataMimeType?.startsWith("image/") == true }.takeLast(8)
+        @Suppress("DEPRECATION") val big = if (Build.VERSION.SDK_INT >= 31) n.extras.getParcelable<android.graphics.drawable.Icon>(Notification.EXTRA_PICTURE_ICON) else null
+        @Suppress("DEPRECATION") val flat = n.extras.getParcelable<Bitmap>(Notification.EXTRA_PICTURE)
+        val last = lines.last()
+        val wantBig = (big != null || flat != null) && last.picture == null && last in c.lines
+        if (jobs.isEmpty() && !wantBig) return
+        Exec.icons.execute {
+            var got = false
+            for ((m, l) in jobs) safe("ảnh trong tin nhắn") { load(m.dataUri!!) }?.let { l.picture = it; got = true }
+            if (wantBig && last.picture == null) safe("ảnh lớn của thông báo") { flat ?: (big!!.loadDrawable(ctx) as android.graphics.drawable.BitmapDrawable).bitmap }?.let { last.picture = it; got = true }
+            if (got) Exec.main.post { changed() }
+        }
+    }
+
+    private fun load(u: android.net.Uri): Bitmap {
+        fun once(): Bitmap? {
+            val b = ctx.contentResolver.openInputStream(u)?.use { it.readBytes() } ?: return null
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
+            o.inSampleSize = 1
+            while (maxOf(o.outWidth, o.outHeight) / o.inSampleSize > 1600) o.inSampleSize *= 2
+            o.inJustDecodeBounds = false
+            return android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        }
+        // Ứng dụng có thể báo tin trước khi ghi xong ảnh, nên thử lại một lần
+        return safe("đọc ảnh lần đầu") { once() } ?: Thread.sleep(500).let { once() } ?: error("ảnh chưa đọc được")
     }
 
     private fun replyOf(n: Notification): NotificationCompat.Action? {
@@ -224,6 +313,9 @@ object Bubbles {
         return ok
     }
 
+    /** Bấm một nút của ứng dụng gốc, ví dụ Thích. */
+    fun press(a: NotificationCompat.Action): Boolean = safe("nút của thông báo") { a.actionIntent!!.send(ctx, 0, Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)) } != null
+
     /** Mở đúng cuộc trò chuyện trong ứng dụng gốc, như chạm vào thông báo. */
     fun enter(from: Context, c: Chat) {
         val ok = safe("mở cuộc trò chuyện") {
@@ -272,13 +364,31 @@ object Bubbles {
     fun leaving(pkg: String) {
         if (!floating) return
         quiet = isQuiet(pkg)
+        shut()
         sync()
     }
 
     fun home() {
         quiet = false
+        shut()
         sync()
     }
+
+    /**
+     * Bảng trò chuyện. Kiểu nổi thì bảng cũng là cửa sổ nổi: nhiều máy (Xiaomi, Oppo...) chặn mở màn hình mới từ nền,
+     * và ứng dụng đang dùng phía dưới không bị ngắt.
+     */
+    fun openPanel(from: Context) {
+        val c = chats.firstOrNull() ?: return
+        if (floating) {
+            val w = PanelWindow(ctx)
+            if (safe("mở bảng nổi") { w.show(c) } != null) { panel = w; return }
+        }
+        safe("mở bảng trò chuyện") { from.startActivity(Intent(from, BubbleActivity::class.java).putExtra("chat", c.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)) }
+    }
+
+    fun shut() { panel?.close() }
+    fun shutBy(w: PanelWindow) { if (panel === w) panel = null }
 
     /** Có quyền xem thời gian dùng thì biết được ứng dụng đang mở, kể cả khi nó không mở từ Hiên. */
     private fun lookAround() {
@@ -522,7 +632,7 @@ class BubbleStack(private val ctx: Context, private val host: BubbleHost) {
         val s = host.size()
         val v = ctx.label(android.text.SpannableStringBuilder(c.title).apply {
             setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
-            append("\n").append(if (c.group && l.who != null) "${l.who}: ${l.text}" else l.text)
+            append("\n").append(if (c.group && l.who != null) "${l.who}: ${l.said}" else l.said)
         }, 14, p.text, lines = 3).apply {
             background = round(p.card, dp(18).toFloat(), p.line, dp(1))
             setPadding(dp(14), dp(10), dp(14), dp(10))
@@ -549,8 +659,7 @@ class BubbleStack(private val ctx: Context, private val host: BubbleHost) {
 
     fun open() {
         hideNote()
-        val c = Bubbles.chats.firstOrNull() ?: return
-        ctx.startActivity(Intent(ctx, BubbleActivity::class.java).putExtra("chat", c.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        Bubbles.openPanel(ctx)
     }
 
     private fun overBin(): Boolean {
@@ -568,7 +677,11 @@ class BubbleStack(private val ctx: Context, private val host: BubbleHost) {
         var dragging = false
             private set
 
-        init { isClickable = true }
+        init {
+            isClickable = true
+            // Không thì Android tô một ô vuông xám quanh bong bóng sau khi bấm phím cứng.
+            defaultFocusHighlightEnabled = false
+        }
 
         override fun onDraw(c: Canvas) {
             val all = Bubbles.chats

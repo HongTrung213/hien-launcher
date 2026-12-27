@@ -473,6 +473,7 @@ class SettingsActivity : ComponentActivity() {
             if (mode == "none") return@section
             if (!Badges.allowed(context)) line(R.drawable.ic_bell, "Chưa nhận được tin nhắn", "Chạm để cho Hiên truy cập thông báo") { askChats() }
             if (mode == "all" && !Bubbles.canFloat(context)) line(R.drawable.ic_info, "Chưa nổi được trên ứng dụng khác", "Chạm để cấp quyền. Tới lúc đó bong bóng chỉ hiện trong Hiên") { askFloat() }
+            line(R.drawable.ic_info, "Kiểm tra bong bóng", if (Badges.allowed(context) && !BadgeService.connected) "Dịch vụ đọc thông báo chưa chạy, chạm để nối lại" else "Xem Hiên đã nhận tin từ đâu, vì sao không hiện") { checkBubbles() }
             line(R.drawable.ic_tap, "Xem thử một bong bóng", "Về màn hình chính và hiện bong bóng mẫu") { ask("bubble") }
         }
         if (mode == "none") return
@@ -482,6 +483,7 @@ class SettingsActivity : ComponentActivity() {
             if (mode == "all") line(R.drawable.ic_lock, "Ẩn khi mở ứng dụng ngân hàng", Apps.all.count { Bubbles.isQuiet(it.pkg, it.label) }.let { if (it == 0) "Chưa chọn ứng dụng nào" else "Đang chọn $it ứng dụng" }) { show("quiet") }
         }
         val chats = Apps.all.filter { it.pkg in Bubbles.KNOWN || it.pkg in Prefs.bubbleSeen }.distinctBy { it.pkg }
+        nativeBubbles(col, chats)
         if (chats.isNotEmpty()) section(col, "Nhận tin từ") {
             for (a in chats) {
                 val on = a.pkg !in Prefs.bubbleOff
@@ -495,6 +497,32 @@ class SettingsActivity : ComponentActivity() {
                 IconCache.load(a.key) { img.imageTintList = null; img.setImageBitmap(it) }
             }
         }
+    }
+
+    /** Bong bóng do chính ứng dụng chat làm thì có đủ ảnh, cảm xúc và tin cũ; Hiên chỉ dẫn tới chỗ bật. */
+    private fun nativeBubbles(col: LinearLayout, chats: List<AppInfo>) {
+        val zalo = chats.find { it.pkg == "com.zing.zalo" }
+        val rest = if (android.os.Build.VERSION.SDK_INT >= 30) chats.filter { it.pkg != "com.zing.zalo" } else emptyList()
+        if (zalo == null && rest.isEmpty()) return
+        section(col, "Bong bóng gốc của ứng dụng") {
+            addView(context.label("Do chính ứng dụng chat làm nên thường có đủ ảnh, thả cảm xúc và tin cũ. Bật cho ứng dụng nào thì tắt ứng dụng đó ở mục Nhận tin từ, để khỏi hiện hai bong bóng.", 14, p.dim, lines = 6).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(12), r = dp(12), b = dp(6)))
+            if (zalo != null) line(R.drawable.ic_sms, "Bật trong Zalo", "Cá nhân, Cài đặt, Tin nhắn, Bong bóng chat") {
+                confirm("Bật bong bóng của Zalo", "Trong Zalo, mở mục Cá nhân, chạm bánh răng ở góc trên, chọn Tin nhắn, rồi bật Bong bóng chat. Zalo có thể xin quyền hiện trên ứng dụng khác.", "Mở Zalo") { Apps.launch(null, zalo.key) }
+            }
+            for (a in rest) line(R.drawable.ic_settings, "Bật cho ${a.label}", if (a.pkg in Prefs.bubbleNative) "Ứng dụng này có bong bóng gốc" else "Mở cài đặt bong bóng của máy, tùy ứng dụng có hỗ trợ") {
+                open(Intent("android.settings.APP_NOTIFICATION_BUBBLE_SETTINGS").putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, a.pkg), "Máy không có trang cài đặt này")
+            }
+        }
+    }
+
+    private fun checkBubbles() {
+        if (!Badges.allowed(this)) return askChats()
+        val state = if (BadgeService.connected) "Dịch vụ đọc thông báo đang chạy." else {
+            rebind()
+            "Dịch vụ đọc thông báo chưa chạy, Hiên vừa gọi lại. Nếu vẫn vậy, vào Cài đặt máy tắt rồi bật lại quyền truy cập thông báo của Hiên, và cho Hiên chạy nền."
+        }
+        val seen = if (Bubbles.journal.isEmpty()) "Chưa nhận được tin nhắn nào. Hãy nhờ ai đó nhắn thử trong lúc bạn không mở ứng dụng chat." else "Gần đây:\n" + Bubbles.journal.joinToString("\n")
+        confirm("Kiểm tra bong bóng", "$state\n\n$seen", "Đóng", null) {}
     }
 
     /** Máy đôi khi quên nối lại dịch vụ đọc thông báo sau khi nâng cấp ứng dụng. */

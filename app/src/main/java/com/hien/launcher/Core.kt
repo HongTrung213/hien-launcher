@@ -162,6 +162,8 @@ object Prefs {
     val bubbleY get() = int("bubbleY", 350, 0..1000)
     val bubbleOff get() = set("bubbleOff")
     val bubbleSeen get() = set("bubbleSeen")
+    /** Ứng dụng có khai bong bóng gốc của Android trong thông báo. */
+    val bubbleNative get() = set("bubbleNative")
     val bubbleFlip get() = set("bubbleFlip")
     private fun set(k: String): Set<String> = safe(k) { sp.getStringSet(k, emptySet())!!.toSet() } ?: emptySet()
     val hidden: Set<String> get() = safe("hidden") { sp.getStringSet("hidden", emptySet())!!.toSet() } ?: emptySet()

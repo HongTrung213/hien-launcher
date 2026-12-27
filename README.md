@@ -6,7 +6,7 @@ Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với ngườ
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.8.0, khoảng 600 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.9.0, khoảng 600 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -18,7 +18,7 @@ Cần Android 8.0 trở lên. Bản mới cài đè lên bản cũ, bố cục �
 - **Nhiều trang**: nhấn giữ chỗ trống để thêm trang (tối đa 20), sắp xếp, xóa hay chọn trang chính. Có bốn hiệu ứng chuyển trang.
 - **Biểu tượng đồng bộ**: mọi ứng dụng về cùng khung vuông bo góc, kể cả biểu tượng kiểu cũ. Có thêm bốn hình dạng khác.
 - **Biểu tượng riêng**: nhấn giữ một ứng dụng, chọn đổi biểu tượng và tên. Lấy biểu tượng từ ảnh trong máy, gói biểu tượng hay ứng dụng khác. Có thể dùng một gói biểu tượng hoặc kiểu đơn sắc cho cả máy.
-- **Bong bóng chat**: có tin mới từ Zalo, Messenger, Telegram, SMS và ứng dụng chat khác thì hiện bong bóng. Chạm để đọc và trả lời ngay, kéo xuống dấu X để bỏ. Chọn hiện trong màn hình Hiên hoặc nổi trên mọi ứng dụng. Không dùng quyền Trợ năng, và tự ẩn khi mở ứng dụng ngân hàng từ Hiên.
+- **Bong bóng chat**: có tin mới từ Zalo, Messenger, Telegram, SMS và ứng dụng chat khác thì hiện bong bóng. Chạm để đọc, xem ảnh, trả lời, gửi nhanh biểu tượng và bấm các nút của ứng dụng gốc như Thích. Hiện trong màn hình Hiên hoặc nổi trên mọi ứng dụng. Không dùng quyền Trợ năng, và tự ẩn khi mở ứng dụng ngân hàng từ Hiên. Hiên chỉ thấy những gì có trong thông báo; muốn thả cảm xúc lên từng tin hay xem lại tin cũ thì có lối bật bong bóng gốc của Zalo và của Android ngay trong cài đặt.
 - **Báo thông báo**: chấm đỏ hoặc số trên biểu tượng.
 - **Cử chỉ**: tự chọn việc làm khi chạm đúp hay vuốt xuống, như khóa màn hình, viết ghi chú hoặc mở một ứng dụng.
 - **Dock**: một hàng ứng dụng gọn. Muốn có nền, hoặc hai nấc kèm nút nhanh, thì chọn trong Cài đặt Hiên.

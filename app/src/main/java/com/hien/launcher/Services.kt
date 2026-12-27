@@ -38,13 +38,14 @@ class BadgeService : NotificationListenerService() {
         @android.annotation.SuppressLint("StaticFieldLeak")
         private var live: BadgeService? = null
         fun recount() { live?.soon() }
+        val connected get() = live != null
         fun cancel(key: String) { safe("gỡ thông báo đã mở") { live?.cancelNotification(key) } }
 
         /** Vừa bật bong bóng thì dùng luôn các tin mới tới trong nửa giờ qua. */
         fun adopt() {
             val s = live ?: return
             val now = System.currentTimeMillis()
-            safe("đọc thông báo đang có") { s.activeNotifications }?.filter { now - it.postTime < 1_800_000 }?.sortedBy { it.postTime }?.forEach { Bubbles.posted(it, s.loud(it)) }
+            safe("đọc thông báo đang có") { s.activeNotifications }?.filter { now - it.postTime < 1_800_000 }?.sortedBy { it.postTime }?.forEach { s.pass(it) }
         }
     }
 
@@ -82,7 +83,16 @@ class BadgeService : NotificationListenerService() {
     override fun onListenerDisconnected() { live = null; Badges.set(emptyMap()) }
     override fun onNotificationPosted(s: StatusBarNotification?) {
         soon()
-        if (s != null && Prefs.bubble != "none") Bubbles.posted(s, loud(s))
+        if (s != null && Prefs.bubble != "none") pass(s)
+    }
+
+    /** Có ứng dụng chỉ đăng một thông báo "tóm tắt nhóm" mà không có thông báo con; chờ một nhịp rồi mới biết chắc. */
+    private fun pass(s: StatusBarNotification) {
+        if (s.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) return Bubbles.posted(s, loud(s))
+        Exec.main.postDelayed({
+            val all = safe("đọc nhóm thông báo") { activeNotifications } ?: return@postDelayed
+            if (all.any { it.key == s.key && it.postTime == s.postTime } && all.none { it.key != s.key && it.groupKey == s.groupKey }) Bubbles.posted(s, loud(s), alone = true)
+        }, 700)
     }
     override fun onNotificationRemoved(s: StatusBarNotification?) {
         soon()

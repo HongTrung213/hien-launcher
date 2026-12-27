@@ -890,6 +890,15 @@ class ScreenTest {
         settle(300)
         assertNotNull(Bubbles.shown)
         assertFalse("nằm ở cửa sổ riêng", all().any { it === Bubbles.shown })
+        // Chạm thì mở bảng trong cửa sổ nổi, không mở màn hình mới
+        while (shadowOf(app).nextStartedActivity != null) {}
+        Bubbles.shown!!.performClick()
+        settle(300)
+        assertEquals(null, shadowOf(app).nextStartedActivity)
+        assertEquals("Mẹ", Bubbles.viewing!!.title)
+        assertEquals(null, Bubbles.shown)
+        Bubbles.home()
+        assertEquals(null, Bubbles.viewing)
         val bank = Apps.all.first { it.label == "Internet Banking" }
         Bubbles.leaving(bank.pkg)
         assertEquals(null, Bubbles.shown)
@@ -922,6 +931,74 @@ class ScreenTest {
         assertTrue(Bubbles.chats.isEmpty())
         press("Tắt")
         assertEquals("none", Prefs.bubble)
+    }
+
+    @Test fun `bong bóng chat có ảnh, tin cũ, nút của ứng dụng, biểu tượng nhanh`() {
+        Prefs.set("bubble", "home")
+        start()
+        val pic = Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888).apply {
+            Canvas(this).drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 800f, 600f, 0xFFFFB347.toInt(), 0xFF7A3E9D.toInt(), Shader.TileMode.CLAMP) })
+        }
+        val png = java.io.ByteArrayOutputStream().also { pic.compress(Bitmap.CompressFormat.PNG, 90, it) }.toByteArray()
+        val uri = android.net.Uri.parse("content://chat/anh.png")
+        shadowOf(app.contentResolver).registerInputStreamSupplier(uri) { png.inputStream() }
+        val lan = android.app.Person.Builder().setName("Lan").build()
+        fun pi(what: String) = android.app.PendingIntent.getBroadcast(app, what.hashCode(), Intent(what).setPackage(app.packageName), android.app.PendingIntent.FLAG_MUTABLE)
+        fun note(vararg m: android.app.Notification.MessagingStyle.Message, build: android.app.Notification.Builder.() -> Unit = {}) = message("com.facebook.orca", 9) {
+            style = android.app.Notification.MessagingStyle(android.app.Person.Builder().setName("Tôi").build()).also { st -> m.forEach(st::addMessage) }
+            addAction(android.app.Notification.Action.Builder(null, "Thích", pi("thich")).build())
+            addAction(android.app.Notification.Action.Builder(null, "Trả lời", pi("tra.loi")).addRemoteInput(android.app.RemoteInput.Builder("cau").build()).build())
+            build()
+        }
+        fun msg(t: String, at: Long) = android.app.Notification.MessagingStyle.Message(t, at, lan)
+        Bubbles.posted(note(msg("Hôm nay đi biển vui lắm", 1000)))
+        Bubbles.posted(note(msg("Gửi bạn xem nè", 2000), msg("", 3000).setData("image/png", uri)))
+        settle(600)
+        val c = Bubbles.chats.single()
+        assertEquals("tin cũ hơn vẫn còn", listOf("Hôm nay đi biển vui lắm", "Gửi bạn xem nè", ""), c.lines.map { it.text })
+        assertEquals(800, c.lines.last().picture!!.width)
+        assertEquals("Đã gửi một ảnh", c.lines.last().said)
+        assertEquals(listOf("Thích"), c.actions.map { it.title })
+        val s = Robolectric.buildActivity(BubbleActivity::class.java, Intent().putExtra("chat", c.id)).setup()
+        settle(300)
+        val v = s.get().window.decorView
+        fun by(d: String) = all(v).firstOrNull { it.contentDescription == d }
+        all(v).filterIsInstance<TextView>().first { it.text.toString() == "Thích" }.performClick()
+        assertTrue(shadowOf(app).broadcastIntents.any { it.action == "thich" })
+        by("Gửi ❤️")!!.performClick()
+        assertEquals("❤️", android.app.RemoteInput.getResultsFromIntent(shadowOf(app).broadcastIntents.last { it.action == "tra.loi" }).getCharSequence("cau").toString())
+        settle(300)
+        shot("75-anh-trong-bong-bong", v)
+        by("Xem ảnh")!!.performClick()
+        settle(300)
+        assertNotNull(by("Đóng ảnh"))
+        shot("76-xem-anh", v)
+        s.get().onBackPressedDispatcher.onBackPressed()
+        assertEquals("quay lại chỉ đóng ảnh", null, by("Đóng ảnh"))
+        assertFalse(s.get().isFinishing)
+        // Ứng dụng báo lại câu mình vừa gửi thì không hiện hai lần, ảnh đã tải vẫn giữ
+        Bubbles.posted(note(msg("", 3000).setData("image/png", uri), android.app.Notification.MessagingStyle.Message("❤️", System.currentTimeMillis() + 50, null as android.app.Person?)))
+        settle(300)
+        assertEquals(1, c.lines.count { it.text == "❤️" })
+        assertNotNull(c.lines.first { it.at == 3000L }.picture)
+        Bubbles.posted(note(msg("Gửi bạn xem nè", 2000)))
+        settle(300)
+        assertNotNull("ứng dụng thôi nhắc tới ảnh thì ảnh vẫn còn", c.lines.first { it.at == 3000L }.picture)
+        assertEquals(4, c.lines.size)
+        // Máy tự hiện bong bóng gốc thì Hiên nhường
+        Bubbles.posted(note(msg("Alo", 9_000_000_000_000)).also { it.notification.flags = it.notification.flags or android.app.Notification.FLAG_BUBBLE })
+        assertTrue(Bubbles.chats.isEmpty())
+        s.pause().stop().destroy()
+        // Thông báo gộp và thông báo tóm tắt đứng một mình
+        Bubbles.posted(message("com.zing.zalo", 3) { setContentTitle("Zalo"); setContentText("2 tin nhắn mới"); style = android.app.Notification.InboxStyle().addLine("Hà: Ăn trưa chưa").addLine("Hà: Đi không") })
+        assertEquals(listOf("Hà: Ăn trưa chưa", "Hà: Đi không"), Bubbles.chats[0].lines.map { it.text })
+        val sum = message("com.zing.zalo", 4) { setContentTitle("Tú"); setContentText("Ê"); setGroup("g"); setGroupSummary(true) }
+        Bubbles.posted(sum)
+        assertEquals(1, Bubbles.chats.size)
+        Bubbles.posted(sum, alone = true)
+        assertEquals("Tú", Bubbles.chats[0].title)
+        assertTrue(Bubbles.journal.isNotEmpty() && Bubbles.journal.none { "trưa" in it })
+        Bubbles.clear()
     }
 
     private fun onEmptyPress() { a.onEmptyLongPress(200f, 200f); settle() }
