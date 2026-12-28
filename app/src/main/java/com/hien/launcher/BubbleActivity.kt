@@ -20,7 +20,7 @@ class BubbleActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         panel = ChatPanel(this) { finish() }
-        panel.setBackgroundColor(0x80000000.toInt())
+        panel.setBackgroundColor(SCRIM)
         setContentView(panel)
         ViewCompat.setOnApplyWindowInsetsListener(panel) { v, w ->
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())

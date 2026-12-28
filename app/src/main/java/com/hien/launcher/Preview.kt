@@ -89,17 +89,23 @@ class HomePreview(ctx: Context) : View(ctx) {
             text(Time.clock(context, now), x, u(50), u(56), ink, align, if (Prefs.clockStyle == 2) Font.bold(context) else Font.light(context))
             val sky = Weather.now?.takeIf { Prefs.clockWeather }?.let { "${it.temp}°" }.orEmpty()
             text((if (Prefs.clockLunar) Time.both(now) else Time.date(now)) + if (mid && sky.isNotEmpty()) "   $sky" else "", if (mid) x else u(22), u(74), u(14), ink, align)
-            if (!mid && sky.isNotEmpty()) text(sky, w - u(20), u(36), u(28), ink, Paint.Align.RIGHT, Font.light(context))
+            if (!mid && sky.isNotEmpty()) {
+                paint.color = glass.card
+                c.drawRoundRect(w - u(84), u(12), w - u(18), u(60), u(20), u(20), paint)
+                text(sky, w - u(51), u(43), u(20), ink, Paint.Align.CENTER)
+            }
             y = u(90)
         }
         if (Builtin.SEARCH in blocks) {
             paint.color = glass.card
-            c.drawRoundRect(u(18), y, w - u(18), y + u(44), u(22), u(22), paint)
-            search.setTint(glass.text)
-            search.setBounds(u(32).toInt(), (y + u(12)).toInt(), u(52).toInt(), (y + u(32)).toInt())
+            c.drawRoundRect(u(18), y, w - u(18), y + u(48), u(24), u(24), paint)
+            paint.color = glass.accent
+            c.drawCircle(u(42), y + u(24), u(17), paint)
+            search.setTint(glass.onAccent)
+            search.setBounds(u(33).toInt(), (y + u(15)).toInt(), u(51).toInt(), (y + u(33)).toInt())
             search.draw(c)
-            text("Tìm ứng dụng hoặc trên web", u(64), y + u(27), u(14), glass.dim)
-            y += u(52)
+            text("Tìm ứng dụng hoặc trên web", u(68), y + u(29), u(14), glass.dim)
+            y += u(56)
         }
         // Dock
         val labels = Prefs.dockLabels
@@ -107,7 +113,7 @@ class HomePreview(ctx: Context) : View(ctx) {
         val top = height - dockH
         if (Prefs.dockAlpha > 0) {
             paint.color = ColorUtils.setAlphaComponent(p.card, 255 * Prefs.dockAlpha / 100)
-            c.drawRoundRect(u(8), top, w - u(8), height + u(40), u(26), u(26), paint)
+            c.drawRoundRect(u(8), top, w - u(8), height + u(40), u(Corner.SHEET), u(Corner.SHEET), paint)
         }
         if (Prefs.dockExpand) {
             paint.color = ColorUtils.setAlphaComponent(p.dim, 0x99)
@@ -190,22 +196,26 @@ class DockSketch(ctx: Context, private val p: Palette, private val kind: Int) : 
 
 /** Các khối dựng sẵn cho trang cài đặt. */
 class Blocks(private val ctx: Context, private val p: Palette) {
-    class Tile(val icon: Int, val name: String, val on: Boolean? = null, val run: () -> Unit)
+    class Tile(val icon: Int, val name: String, val on: Boolean? = null, var tone: Palette.Tone = Palette.Tone.MAIN, val run: () -> Unit)
 
     /** Lưới nút lớn. [Tile.on] khác null là công tắc: bật thì tô màu nhấn. */
     fun tiles(list: List<Tile>, cols: Int = 4) = ctx.column {
         for (line in list.chunked(cols)) addView(ctx.row {
+            gravity = Gravity.TOP
             for (i in 0 until cols) {
                 val t = line.getOrNull(i)
                 addView(if (t == null) View(ctx) else ctx.column {
                     gravity = Gravity.CENTER_HORIZONTAL
                     val on = t.on == true
-                    background = ctx.ripple(0, dp(20).toFloat(), p.dark)
+                    background = ctx.ripple(0, dp(Corner.CARD).toFloat(), p.dark)
                     setPadding(dp(2), dp(6), dp(2), dp(6))
-                    addView(ctx.icon(t.icon, if (on) p.onAccent else p.text).apply {
-                        background = round(if (on) p.accent else p.field, dp(28).toFloat())
+                    // Nút mở trang mang màu của nhóm; công tắc thì xám khi tắt, bật lên đổi cả màu lẫn dáng
+                    val (back, ink) = if (t.on == null) p.tone(t.tone) else if (on) p.accent to p.onAccent else p.field to p.text
+                    addView(ctx.icon(t.icon, ink).apply {
+                        background = round(back, dp(if (t.on == false) Corner.SHEET else Corner.INNER).toFloat())
                     }, lp(dp(56), dp(56)))
-                    addView(ctx.label(t.name, 13, p.text, Font.medium(ctx), 2).apply { gravity = Gravity.CENTER_HORIZONTAL; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
+                    springy()
+                    addView(ctx.label(t.name, 14, p.text, Font.medium(ctx), 4).apply { gravity = Gravity.CENTER_HORIZONTAL; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
                     contentDescription = t.name
                     if (t.on != null) ViewCompat.setStateDescription(this, if (on) "Đang bật" else "Đang tắt")
                     setOnClickListener { t.run() }
@@ -220,14 +230,15 @@ class Blocks(private val ctx: Context, private val p: Palette) {
         options.forEachIndexed { i, (v, name) ->
             addView(ctx.column {
                 gravity = Gravity.CENTER_HORIZONTAL
-                background = ctx.ripple(0, dp(16).toFloat(), p.dark)
+                background = ctx.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
+                springy()
                 setPadding(dp(2), dp(4), dp(2), dp(6))
                 addView(FrameLayout(ctx).apply {
-                    background = round(if (i == at) p.soft else p.field, dp(16).toFloat(), p.accent, if (i == at) dp(2) else 0)
+                    background = round(if (i == at) p.soft else p.field, dp(Corner.INNER).toFloat(), p.accent, if (i == at) dp(2) else 0)
                     clipToOutline = true
                     addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
                 }, lp(MATCH, height))
-                addView(ctx.label(name, 12, if (i == at) p.accent else p.text, Font.medium(ctx), 2).apply { gravity = Gravity.CENTER; minLines = if (options.any { it.second.length > 11 }) 2 else 1 }, lp(MATCH, WRAP, t = dp(6)))
+                addView(ctx.label(name, 12, if (i == at) p.accent else p.text, if (i == at) Font.bold(ctx) else Font.medium(ctx), 2).apply { gravity = Gravity.CENTER; minLines = if (options.any { it.second.length > 11 }) 2 else 1 }, lp(MATCH, WRAP, t = dp(6)))
                 contentDescription = name
                 ViewCompat.setStateDescription(this, if (i == at) "Đang chọn" else null)
                 setOnClickListener { pick(i) }
@@ -236,22 +247,22 @@ class Blocks(private val ctx: Context, private val p: Palette) {
     }
 
     fun chips(names: List<String>, at: Int, pick: (Int) -> Unit) = ctx.row {
-        background = round(p.field, dp(16).toFloat())
-        setPadding(dp(3), dp(3), dp(3), dp(3))
+        background = round(p.field, dp(Corner.PILL).toFloat())
+        setPadding(dp(4), dp(4), dp(4), dp(4))
         names.forEachIndexed { i, n ->
-            addView(ctx.label(n, 13, if (i == at) p.onAccent else p.text, Font.medium(ctx)).apply {
+            addView(ctx.label(n, 14, if (i == at) p.onAccent else p.text, Font.medium(ctx)).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(4), 0, dp(4), 0)
-                background = ctx.ripple(if (i == at) p.accent else 0, dp(13).toFloat(), p.dark)
+                background = ctx.ripple(if (i == at) p.accent else 0, dp(Corner.PILL).toFloat(), p.dark)
                 ViewCompat.setStateDescription(this, if (i == at) "Đang chọn" else null)
                 setOnClickListener { pick(i) }
-            }, lp(0, dp(42), 1f))
+            }, lp(0, dp(48), 1f))
         }
     }
 
     /** Thanh trượt đi qua từng giá trị trong [steps]; [change] chạy ngay khi kéo. */
     fun slider(title: String, steps: List<Int>, now: Int, name: (Int) -> String, change: (Int) -> Unit) = ctx.column {
-        setPadding(dp(16), dp(12), dp(16), dp(6))
+        setPadding(dp(16), dp(12), dp(16), dp(4))
         val value = ctx.label(name(now), 14, p.accent, Font.bold(ctx))
         addView(ctx.row {
             addView(ctx.label(title, 16, p.text), lp(0, WRAP, 1f))
@@ -265,7 +276,7 @@ class Blocks(private val ctx: Context, private val p: Palette) {
                 setId(1, android.R.id.progress)
                 for (i in 0..1) { setLayerHeight(i, dp(16)); setLayerGravity(i, Gravity.CENTER_VERTICAL or Gravity.FILL_HORIZONTAL) }
             }
-            thumb = LayerDrawable(arrayOf(round(p.accent, dp(3).toFloat(), p.ground, dp(3)))).apply { setLayerSize(0, dp(12), dp(36)) }
+            thumb = LayerDrawable(arrayOf(round(p.accent, dp(3).toFloat(), p.card, dp(3)))).apply { setLayerSize(0, dp(12), dp(40)) }
             splitTrack = false
             max = steps.lastIndex
             progress = steps.indices.minBy { kotlin.math.abs(steps[it] - now) }
@@ -278,20 +289,21 @@ class Blocks(private val ctx: Context, private val p: Palette) {
                 override fun onStartTrackingTouch(s: SeekBar) = s.parent.requestDisallowInterceptTouchEvent(true)
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
-        }, lp(MATCH, dp(44), l = -dp(8), r = -dp(8)))
+        }, lp(MATCH, dp(48), l = -dp(8), r = -dp(8)))
     }
 
     /** Dải tiện ích cuộn ngang. [picture] trả về hình thật của tiện ích thứ i, gọi lần lượt sau khi trang đã hiện. */
     fun strip(list: List<Tile>, picture: (Int, Int) -> Bitmap?) = HorizontalScrollView(ctx).apply {
         isHorizontalScrollBarEnabled = false
         clipToPadding = false
-        setPadding(dp(20), 0, dp(10), 0)
+        setPadding(dp(16), 0, dp(6), 0)
         addView(ctx.row {
             list.forEachIndexed { i, t -> addView(ctx.column {
-                background = ctx.ripple(0, dp(20).toFloat(), p.dark)
-                val pic = ctx.icon(t.icon, p.text).apply { background = round(p.field, dp(20).toFloat()); clipToOutline = true }
+                background = ctx.ripple(0, dp(Corner.CARD).toFloat(), p.dark)
+                springy()
+                val pic = ctx.icon(t.icon, p.text).apply { background = round(p.field, dp(Corner.CARD).toFloat()); clipToOutline = true }
                 addView(pic, lp(MATCH, dp(116)))
-                addView(ctx.label(t.name, 13, p.text, Font.medium(ctx), 2), lp(MATCH, WRAP, l = dp(4), t = dp(8), r = dp(4), b = dp(6)))
+                addView(ctx.label(t.name, 14, p.text, Font.medium(ctx), 2), lp(MATCH, WRAP, l = dp(4), t = dp(8), r = dp(4), b = dp(6)))
                 contentDescription = t.name
                 setOnClickListener { t.run() }
                 postDelayed({
@@ -299,7 +311,7 @@ class Blocks(private val ctx: Context, private val p: Palette) {
                     if (b != null) pic.run {
                         imageTintList = null
                         setPadding(dp(8), dp(8), dp(8), dp(8))
-                        background = round(Palette.backdrop(ctx), dp(20).toFloat())
+                        background = round(Palette.backdrop(ctx), dp(Corner.CARD).toFloat())
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         setImageBitmap(b)
                     }

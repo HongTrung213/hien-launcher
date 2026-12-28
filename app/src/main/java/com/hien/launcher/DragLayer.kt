@@ -131,7 +131,7 @@ class DragLayer(private val host: LauncherActivity) : FrameLayout(host) {
             Bitmap.createBitmap(v.width.coerceAtLeast(1), v.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { v.draw(Canvas(it)) }
         }
         ghost = ImageView(context).apply {
-            if (bmp != null) setImageBitmap(bmp) else background = round(0x66FFFFFF, dp(18).toFloat())
+            if (bmp != null) setImageBitmap(bmp) else background = round(0x66FFFFFF, dp(Corner.INNER).toFloat())
             alpha = .92f
             scaleX = 1.06f
             scaleY = 1.06f
@@ -185,8 +185,8 @@ class DropBar(ctx: android.content.Context, private val p: Palette) : android.wi
     fun hover(v: View?) {
         for (t in listOf(remove, uninstall)) {
             val on = t === v
-            t.background = round(if (on) 0xFFC62F3B.toInt() else p.card, dp(24).toFloat())
-            t.setTextColor(if (on) -1 else p.text)
+            t.background = round(if (on) p.alarm else p.card, dp(Corner.PILL).toFloat())
+            t.setTextColor(if (on) p.onAlarm else p.text)
         }
     }
 

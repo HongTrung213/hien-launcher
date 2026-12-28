@@ -40,7 +40,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
     init {
         orientation = VERTICAL
         background = panel.apply {
-            val r = dp(26).toFloat()
+            val r = dp(Corner.SHEET).toFloat()
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
         isFocusable = false // bàn phím nhảy thẳng tới từng ứng dụng, không tô xám cả dock
@@ -73,7 +73,7 @@ class Dock(ctx: Context, private val p: Palette, val grid: CellLayout) : LinearL
         translationY = travel * (1 - progress)
         // Càng mở càng đục, để biểu tượng phía sau không lẫn vào hàng thứ hai
         val rest = 255 * Prefs.dockAlpha / 100
-        panel.setColor(ColorUtils.setAlphaComponent(p.card, rest + ((0xFA - rest) * progress).toInt()))
+        panel.setColor(ColorUtils.setAlphaComponent(p.card, rest + ((0xFF - rest) * progress).toInt()))
         onProgress(progress)
         for (i in 0 until grid.childCount) grid.getChildAt(i).let {
             if ((it.layoutParams as CellLayout.LP).item.y > 0) reveal(it)

@@ -97,13 +97,17 @@ class SettingsActivity : ComponentActivity() {
             val r = dp(28).toFloat()
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
+        // Hai góc dưới vuông thì hình nền của tấm không dùng để cắt được, nên lấy khung bo đều dài hơn tấm
+        sheet.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: View, o: android.graphics.Outline) = dp(Corner.SHEET).let { o.setRoundRect(0, 0, v.width, v.height + it, it.toFloat()) }
+        }
         sheet.clipToOutline = true
         navBar()
         if (drawn == screen) return // vẫn trang này, chỉ có một lựa chọn vừa đổi
         head.removeAllViews()
         head.addView(row {
             addView(iconButton(R.drawable.ic_back, ink, "Quay lại", p.dark) { up() }, lp(dp(48), dp(48)))
-            addView(label(title, 20, ink, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
+            addView(label(title, 22, ink, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
         }, lp(MATCH, dp(56), l = dp(4), r = dp(16)))
         if (preview == LIST) {
             val v = ListPreview(this).also { sample = it }
@@ -161,7 +165,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun body(fill: (LinearLayout) -> Unit) {
-        val col = column { setPadding(dp(20), dp(8), dp(20), bottom + dp(32)); clipToPadding = false }
+        val col = column { setPadding(dp(16), dp(8), dp(16), bottom + dp(32)); clipToPadding = false }
         fill(col)
         val s = scroll
         if (drawn == screen && s != null) { // cùng trang: thay ruột, khung cuộn đứng yên
@@ -184,7 +188,7 @@ class SettingsActivity : ComponentActivity() {
     private fun enter(v: View) {
         v.alpha = 0f
         v.translationX = dp(if (screen.isEmpty()) -28 else 28).toFloat()
-        v.animate().alpha(1f).translationX(0f).setDuration(200).setInterpolator(EASE).withLayer().start()
+        v.animate().alpha(1f).translationX(0f).setDuration(Motion.ENTER).setInterpolator(EASE).withLayer().start()
     }
 
     /** Trang con; có hình xem trước thì hình nằm yên phía trên trong lúc cuộn. */
@@ -205,50 +209,53 @@ class SettingsActivity : ComponentActivity() {
         val k = Blocks(this, p)
         body { col ->
             if (!isHome()) col.addView(column {
-                background = round(p.accent, dp(22).toFloat())
+                background = round(p.accent, dp(Corner.CARD).toFloat())
                 setPadding(dp(20), dp(18), dp(20), dp(18))
-                addView(label("Hiên chưa phải màn hình chính", 17, p.onAccent, Font.bold(context)))
+                addView(label("Hiên chưa phải màn hình chính", 18, p.onAccent, Font.bold(context)))
                 addView(label("Đặt làm mặc định để nút Home luôn mở Hiên và dùng được lối tắt của ứng dụng.", 14, p.onAccent, lines = 4), lp(MATCH, WRAP, t = dp(6), b = dp(14)))
-                addView(pill("Đặt làm màn hình chính", p) { becomeHome() }.apply {
-                    background = ripple(p.onAccent, dp(22).toFloat(), p.dark)
+                addView(pill("Đặt làm màn hình chính", p, true) { becomeHome() }.apply {
+                    background = ripple(p.onAccent, dp(Corner.PILL).toFloat(), p.dark)
                     setTextColor(p.accent)
                 }, lp(WRAP, dp(44)))
             }, lp(MATCH, WRAP, t = dp(12)))
 
             title(col, "Truy cập nhanh")
             col.addView(k.tiles(listOf(
-                Blocks.Tile(R.drawable.ic_wallpaper, "Hình nền") { show("wall") },
-                Blocks.Tile(R.drawable.ic_add_page, "Quản lý trang") { ask("pages") },
-                Blocks.Tile(R.drawable.ic_pack, "Gói biểu tượng") { choosePack() },
-                Blocks.Tile(R.drawable.ic_sunny, Prefs.city.ifEmpty { "Thời tiết" }) { chooseCity { main() } },
-                Blocks.Tile(R.drawable.ic_night, "Giao diện tối", p.dark) { Prefs.set("theme", if (p.dark) "light" else "dark"); recolor() },
-                Blocks.Tile(R.drawable.ic_lock, "Khóa bố cục", Prefs.locked) { flip("locked", Prefs.locked) },
-                Blocks.Tile(R.drawable.ic_page, "Trang bên trái", Prefs.feed) { flip("feed", Prefs.feed) },
-                Blocks.Tile(R.drawable.ic_badge, "Chấm báo", Prefs.badges != "none" && Badges.allowed(this)) { chooseBadges() },
-            )), lp(MATCH, WRAP, l = -dp(8), r = -dp(8)))
+                Blocks.Tile(R.drawable.ic_wallpaper, "Hình nền") { show("wall") } to Palette.Tone.LOOK,
+                Blocks.Tile(R.drawable.ic_add_page, "Quản lý trang") { ask("pages") } to Palette.Tone.LAYOUT,
+                Blocks.Tile(R.drawable.ic_pack, "Gói biểu tượng") { choosePack() } to Palette.Tone.LOOK,
+                Blocks.Tile(R.drawable.ic_sunny, Prefs.city.ifEmpty { "Thời tiết" }) { chooseCity { main() } } to Palette.Tone.DAILY,
+                Blocks.Tile(R.drawable.ic_night, "Giao diện tối", p.dark) { Prefs.set("theme", if (p.dark) "light" else "dark"); recolor() } to Palette.Tone.LOOK,
+                Blocks.Tile(R.drawable.ic_lock, "Khóa bố cục", Prefs.locked) { flip("locked", Prefs.locked) } to Palette.Tone.LAYOUT,
+                Blocks.Tile(R.drawable.ic_page, "Trang bên trái", Prefs.feed) { flip("feed", Prefs.feed) } to Palette.Tone.DAILY,
+                Blocks.Tile(R.drawable.ic_badge, "Chấm báo", Prefs.badges != "none" && Badges.allowed(this)) { chooseBadges() } to Palette.Tone.TALK,
+            ).map { (tile, tone) -> tile.also { it.tone = tone } }).apply {
+                background = round(p.card, dp(Corner.CARD).toFloat())
+                setPadding(dp(8), dp(12), dp(8), dp(4))
+            }, lp(MATCH, WRAP))
 
             title(col, "Thêm tiện ích")
             col.addView(k.strip(Builtin.entries.map { b -> Blocks.Tile(b.icon, b.title) { ask(b.name) } } +
                 Blocks.Tile(R.drawable.ic_widgets, "Tất cả tiện ích") { ask("widgets") }) { i, w ->
                 Builtin.entries.getOrNull(i)?.let { LauncherActivity.current?.tilePicture(it, w) }
-            }, lp(MATCH, WRAP, l = -dp(20), r = -dp(20)))
+            }, lp(MATCH, WRAP, l = -dp(16), r = -dp(16)))
 
             section(col, "Màu sắc") {
                 val modes = listOf("system" to "Theo máy", "light" to "Sáng", "dark" to "Tối")
-                addView(k.chips(modes.map { it.second }, modes.indexOfFirst { it.first == Prefs.theme }) { Prefs.set("theme", modes[it].first); recolor() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(4)))
+                addView(k.chips(modes.map { it.second }, modes.indexOfFirst { it.first == Prefs.theme }) { Prefs.set("theme", modes[it].first); recolor() }, lp(MATCH, WRAP, l = dp(12), t = dp(12), r = dp(12), b = dp(4)))
                 accents()
             }
             section(col, "Tùy chỉnh") {
-                line(R.drawable.ic_home, "Nội dung màn hình chính", "Kiểu dựng sẵn, đồng hồ, thời tiết, tìm kiếm, tiện ích") { show("content") }
-                line(R.drawable.ic_apps, "Danh sách ứng dụng", "${STYLES.first { it.first == Prefs.drawerStyle }.second}, cỡ biểu tượng, cỡ chữ") { show("drawer") }
-                line(R.drawable.ic_page, "Trang bên trái", if (Prefs.feed) "Việc cần làm, ghi chú, lịch" else "Đang tắt") { show("feed") }
-                line(R.drawable.ic_shape, "Biểu tượng", "Hình dạng, kích cỡ, gói biểu tượng, tên") { show("icons") }
-                line(R.drawable.ic_grid, "Lưới và trang", "Lưới ${Prefs.cols} × ${Prefs.rows}, trang, hiệu ứng") { show("home") }
-                line(R.drawable.ic_dock, "Dock", DOCKS[dockKind()]) { show("dock") }
-                line(R.drawable.ic_gesture, "Cử chỉ và thông báo", "Chạm đúp: ${Gestures.title(Prefs.doubleTap).lowercase(VI)}") { show("gestures") }
-                line(R.drawable.ic_sms, "Bong bóng chat", BUBBLES.first { it.first == Prefs.bubble }.second) { show("bubble") }
-                line(R.drawable.ic_history, "Lịch sử thông báo", if (Prefs.history) "Đang lưu, giữ ${Prefs.historyDays} ngày" else "Tắt") { show("history") }
-                line(R.drawable.ic_backup, "Sao lưu và thông tin", "Phiên bản ${BuildConfig.VERSION_NAME}") { show("about") }
+                line(R.drawable.ic_home, "Nội dung màn hình chính", "Kiểu dựng sẵn, đồng hồ, thời tiết, tìm kiếm, tiện ích", tone = Palette.Tone.LAYOUT, go = true) { show("content") }
+                line(R.drawable.ic_apps, "Danh sách ứng dụng", "${STYLES.first { it.first == Prefs.drawerStyle }.second}, cỡ biểu tượng, cỡ chữ", tone = Palette.Tone.LAYOUT, go = true) { show("drawer") }
+                line(R.drawable.ic_page, "Trang bên trái", if (Prefs.feed) "Việc cần làm, ghi chú, lịch" else "Đang tắt", tone = Palette.Tone.DAILY, go = true) { show("feed") }
+                line(R.drawable.ic_shape, "Biểu tượng", "Hình dạng, kích cỡ, gói biểu tượng, tên", tone = Palette.Tone.LOOK, go = true) { show("icons") }
+                line(R.drawable.ic_grid, "Lưới và trang", "Lưới ${Prefs.cols} × ${Prefs.rows}, trang, hiệu ứng", tone = Palette.Tone.LAYOUT, go = true) { show("home") }
+                line(R.drawable.ic_dock, "Dock", DOCKS[dockKind()], tone = Palette.Tone.LAYOUT, go = true) { show("dock") }
+                line(R.drawable.ic_gesture, "Cử chỉ và thông báo", "Chạm đúp: ${Gestures.title(Prefs.doubleTap).lowercase(VI)}", tone = Palette.Tone.CARE, go = true) { show("gestures") }
+                line(R.drawable.ic_sms, "Bong bóng chat", BUBBLES.first { it.first == Prefs.bubble }.second, tone = Palette.Tone.TALK, go = true) { show("bubble") }
+                line(R.drawable.ic_history, "Lịch sử thông báo", if (Prefs.history) "Đang lưu, giữ ${Prefs.historyDays} ngày" else "Tắt", tone = Palette.Tone.TALK, go = true) { show("history") }
+                line(R.drawable.ic_backup, "Sao lưu và thông tin", "Phiên bản ${BuildConfig.VERSION_NAME}", tone = Palette.Tone.CARE, go = true) { show("about") }
             }
         }
     }
@@ -301,7 +308,7 @@ class SettingsActivity : ComponentActivity() {
         section(col, "Hình nền") { line(R.drawable.ic_wallpaper, "Hình nền", if (Prefs.wallDaily) "Mỗi ngày một ảnh" else "Chọn ảnh, tự đổi mỗi ngày") { show("wall") } }
         section(col, "Hiệu ứng chuyển trang") {
             val all = listOf("none" to "Trượt", "fade" to "Mờ dần", "zoom" to "Thu nhỏ", "cube" to "Xoay khối")
-            addView(k.chips(all.map { it.second }, all.indexOfFirst { it.first == Prefs.effect }) { Prefs.set("effect", all[it].first); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(10), r = dp(12), b = dp(10)))
+            addView(k.chips(all.map { it.second }, all.indexOfFirst { it.first == Prefs.effect }) { Prefs.set("effect", all[it].first); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(12), r = dp(12), b = dp(10)))
         }
         section(col, "Trang") {
             line(R.drawable.ic_add_page, "Quản lý trang", "Thêm, xóa, sắp xếp và chọn trang chính") { ask("pages") }
@@ -360,9 +367,10 @@ class SettingsActivity : ComponentActivity() {
         section(col, "Thẻ hiện và thứ tự") {
             cards.forEachIndexed { i, (c, on) ->
                 addView(context.row {
-                    minimumHeight = dp(60)
-                    setPadding(dp(12), 0, dp(12), 0)
-                    addView(context.icon(c.icon, if (on) p.accent else p.dim), lp(dp(24), dp(24), r = dp(16)))
+                    tag = LINE
+                    minimumHeight = dp(68)
+                    setPadding(dp(14), 0, dp(16), 0)
+                    addView(context.badge(c.icon, p, Palette.Tone.DAILY).apply { if (!on) alpha = .5f }, lp(dp(40), dp(40), r = dp(14)))
                     addView(context.label(c.title, 16, if (on) p.text else p.dim, lines = 2), lp(0, WRAP, 1f))
                     fun move(up: Boolean) = context.iconButton(R.drawable.ic_back, p.text, if (up) "Đưa ${c.title} lên" else "Đưa ${c.title} xuống", p.dark) {
                         save(cards.toMutableList().apply { add(if (up) i - 1 else i + 1, removeAt(i)) })
@@ -372,8 +380,7 @@ class SettingsActivity : ComponentActivity() {
                     }
                     addView(move(true), lp(dp(44), dp(48)))
                     addView(move(false), lp(dp(44), dp(48)))
-                    addView(context.toggle(on, p), lp(dp(46), dp(28), l = dp(8)))
-                    background = context.ripple(0, dp(18).toFloat(), p.dark)
+                    addView(context.toggle(on, p), lp(dp(52), dp(32), l = dp(4)))
                     ViewCompat.setStateDescription(this, if (on) "Đang bật" else "Đang tắt")
                     setOnClickListener { save(cards.toMutableList().apply { set(i, c to !on) }) }
                 }, lp(MATCH, WRAP))
@@ -391,7 +398,7 @@ class SettingsActivity : ComponentActivity() {
                 switch(R.drawable.ic_calendar, "Tự đổi mỗi ngày", "Đổi lần đầu bạn mở máy trong ngày, chỉ ở màn hình chính", "wallDaily", Prefs.wallDaily)
                 line(R.drawable.ic_shuffle, "Đổi sang ảnh kế tiếp", "Cũng gán được cho cử chỉ chạm đúp hay vuốt xuống") { DailyWall.next { ok -> if (!ok) toast(this@SettingsActivity, "Không đổi được hình nền") } }
                 line(R.drawable.ic_delete, "Bỏ hết ảnh", "Chỉ xóa bản sao trong Hiên, ảnh gốc giữ nguyên") {
-                    confirm("Bỏ $n ảnh khỏi Hiên?", "Ảnh gốc trong máy không bị xóa. Hình nền đang dùng giữ nguyên.", "Bỏ hết") { DailyWall.clear(); main() }
+                    confirm("Bỏ $n ảnh khỏi Hiên?", "Ảnh gốc trong máy không bị xóa. Hình nền đang dùng giữ nguyên.", "Bỏ hết", danger = true) { DailyWall.clear(); main() }
                 }
             }
         }
@@ -428,7 +435,7 @@ class SettingsActivity : ComponentActivity() {
         val k = Blocks(this, p)
         section(col, "Kiểu danh sách") {
             addView(k.pictures(STYLES.map { ListSketch(context, p, it.first) to it.second }, STYLES.indexOfFirst { it.first == Prefs.drawerStyle }, dp(92)) { Prefs.set("drawerStyle", STYLES[it].first); main() }, lp(MATCH, WRAP, t = dp(8)))
-            if (Prefs.drawerStyle != "abc") addView(k.chips(listOf("Xếp theo ABC", "Hay dùng lên trước"), if (Prefs.drawerSort == "often") 1 else 0) { Prefs.set("drawerSort", if (it == 1) "often" else "abc"); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(6), r = dp(12), b = dp(6)))
+            if (Prefs.drawerStyle != "abc") addView(k.chips(listOf("Xếp theo ABC", "Hay dùng lên trước"), if (Prefs.drawerSort == "often") 1 else 0) { Prefs.set("drawerSort", if (it == 1) "often" else "abc"); main() }, lp(MATCH, WRAP, l = dp(12), t = dp(12), r = dp(12), b = dp(12)))
         }
         section(col, "Kích cỡ") {
             if (Prefs.drawerStyle != "list") addView(k.slider("Số cột", (3..6).toList(), Prefs.drawerCols, { "$it" }) { live("drawerCols", it) })
@@ -467,12 +474,12 @@ class SettingsActivity : ComponentActivity() {
                 Bubbles.sync()
                 main()
                 if (it > 0) { if (!Badges.allowed(this@SettingsActivity)) askChats() else { rebind(); BadgeService.adopt(); if (it == 2 && !Bubbles.canFloat(this@SettingsActivity)) askFloat() } }
-            }, lp(MATCH, WRAP, l = dp(12), t = dp(6), r = dp(12), b = dp(10)))
+            }, lp(MATCH, WRAP, l = dp(12), t = dp(12), r = dp(12), b = dp(12)))
             addView(context.label(when (mode) {
                 "home" -> "Có tin mới thì bong bóng hiện trên màn hình chính Hiên. Cách này không cần quyền nổi trên ứng dụng khác."
                 "all" -> "Bong bóng nổi trên mọi ứng dụng và tự ẩn khi bạn mở ứng dụng ngân hàng từ Hiên."
                 else -> "Có tin nhắn mới từ Zalo, Messenger, Telegram và ứng dụng chat khác thì hiện bong bóng. Chạm để đọc và trả lời ngay."
-            }, 14, p.dim, lines = 5).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(12), r = dp(12), b = dp(6)))
+            }, 14, p.dim, lines = 5).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(16), t = dp(12), r = dp(16), b = dp(12)))
             if (mode == "none") return@section
             if (!Badges.allowed(context)) line(R.drawable.ic_bell, "Chưa nhận được tin nhắn", "Chạm để cho Hiên truy cập thông báo") { askChats() }
             if (mode == "all" && !Bubbles.canFloat(context)) line(R.drawable.ic_info, "Chưa nổi được trên ứng dụng khác", "Chạm để cấp quyền. Tới lúc đó bong bóng chỉ hiện trong Hiên") { askFloat() }
@@ -508,7 +515,7 @@ class SettingsActivity : ComponentActivity() {
         val rest = if (android.os.Build.VERSION.SDK_INT >= 30) chats.filter { it.pkg != "com.zing.zalo" } else emptyList()
         if (zalo == null && rest.isEmpty()) return
         section(col, "Bong bóng gốc của ứng dụng") {
-            addView(context.label("Do chính ứng dụng chat làm nên thường có đủ ảnh, thả cảm xúc và tin cũ. Bật cho ứng dụng nào thì tắt ứng dụng đó ở mục Nhận tin từ, để khỏi hiện hai bong bóng.", 14, p.dim, lines = 6).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(12), r = dp(12), b = dp(6)))
+            addView(context.label("Do chính ứng dụng chat làm nên thường có đủ ảnh, thả cảm xúc và tin cũ. Bật cho ứng dụng nào thì tắt ứng dụng đó ở mục Nhận tin từ, để khỏi hiện hai bong bóng.", 14, p.dim, lines = 6).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(MATCH, WRAP, l = dp(16), t = dp(12), r = dp(16), b = dp(12)))
             if (zalo != null) line(R.drawable.ic_sms, "Bật trong Zalo", "Cá nhân, Cài đặt, Tin nhắn, Bong bóng chat") {
                 confirm("Bật bong bóng của Zalo", "Trong Zalo, mở mục Cá nhân, chạm bánh răng ở góc trên, chọn Tin nhắn, rồi bật Bong bóng chat. Zalo có thể xin quyền hiện trên ứng dụng khác.", "Mở Zalo") { Apps.launch(null, zalo.key) }
             }
@@ -531,13 +538,13 @@ class SettingsActivity : ComponentActivity() {
             val days = listOf(7, 30, 90)
             addView(k.chips(days.map { "$it ngày" }, days.indexOf(Prefs.historyDays)) { i ->
                 fun apply() { Prefs.set("historyDays", days[i]); Past.trim(); main() }
-                if (days[i] < Prefs.historyDays) confirm("Chỉ giữ ${days[i]} ngày?", "Thông báo cũ hơn ${days[i]} ngày sẽ bị xóa ngay.", "Đồng ý") { apply() } else apply()
-            }, lp(MATCH, WRAP, l = dp(12), t = dp(6), r = dp(12), b = dp(6)))
+                if (days[i] < Prefs.historyDays) confirm("Chỉ giữ ${days[i]} ngày?", "Thông báo cũ hơn ${days[i]} ngày sẽ bị xóa ngay.", "Xóa bớt", danger = true) { apply() } else apply()
+            }, lp(MATCH, WRAP, l = dp(12), t = dp(12), r = dp(12), b = dp(12)))
         }
         section(col, "Riêng tư") {
             switch(R.drawable.ic_lock, "Che mã OTP", "Dãy số trong tin báo mã xác thực được thay bằng dấu chấm trước khi lưu", "historyMask", Prefs.historyMask)
             line(R.drawable.ic_apps, "Chọn ứng dụng được lưu", if (Prefs.historyOff.isEmpty()) "Đang lưu mọi ứng dụng" else "Đang bỏ qua ${Prefs.historyOff.size} ứng dụng") { show("past") }
-            line(R.drawable.ic_delete, "Xóa toàn bộ lịch sử", "Thông báo đang có trên thanh trạng thái không bị ảnh hưởng") { confirm("Xóa toàn bộ lịch sử?", "Các thông báo đã lưu trong Hiên sẽ mất hẳn.", "Xóa hết") { Past.clear { toast(this@SettingsActivity, "Đã xóa lịch sử") } } }
+            line(R.drawable.ic_delete, "Xóa toàn bộ lịch sử", "Thông báo đang có trên thanh trạng thái không bị ảnh hưởng") { confirm("Xóa toàn bộ lịch sử?", "Các thông báo đã lưu trong Hiên sẽ mất hẳn.", "Xóa hết", danger = true) { Past.clear { toast(this@SettingsActivity, "Đã xóa lịch sử") } } }
         }
     }
 
@@ -581,24 +588,44 @@ class SettingsActivity : ComponentActivity() {
         }
     }
 
-    private fun title(col: LinearLayout, s: String) = col.addView(label(s, 17, p.text, Font.bold(this)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(MATCH, WRAP, t = dp(if (col.childCount == 0) 16 else 26), b = dp(12)))
+    private fun title(col: LinearLayout, s: String) = col.addView(label(s, 16, p.accent, Font.bold(this)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(MATCH, WRAP, l = dp(4), t = dp(if (col.childCount == 0) 16 else 28), b = dp(10)))
 
     private fun section(col: LinearLayout, title: String, fill: LinearLayout.() -> Unit) {
         title(col, title)
-        col.addView(column(fill), lp(MATCH, WRAP, l = -dp(12), r = -dp(12)))
+        val group = column(fill)
+        // Mỗi mục là một ô riêng, cả nhóm vẫn đọc thành một khối nhờ khe hẹp và góc bo ở hai đầu
+        val all = (0 until group.childCount).map(group::getChildAt)
+        all.forEachIndexed { i, v ->
+            val back = groupShape(p, i == 0, i == all.lastIndex)
+            val gap = if (i == 0) 0 else dp(3)
+            if (v.tag == LINE) {
+                v.background = back
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = gap
+            } else {
+                group.removeViewAt(i)
+                group.addView(FrameLayout(this).apply {
+                    background = back
+                    val m = v.layoutParams as LinearLayout.LayoutParams
+                    addView(v, FrameLayout.LayoutParams(m.width, m.height).apply { setMargins(m.leftMargin, maxOf(m.topMargin, dp(4)), m.rightMargin, maxOf(m.bottomMargin, dp(4))) })
+                }, i, lp(MATCH, WRAP, t = gap))
+            }
+        }
+        col.addView(group, lp(MATCH, WRAP))
     }
 
-    private fun LinearLayout.line(icon: Int, title: String, sub: String?, end: View? = null, click: () -> Unit): View {
+    private fun LinearLayout.line(icon: Int, title: String, sub: String?, end: View? = null, tone: Palette.Tone = Palette.Tone.MAIN, go: Boolean = false, click: () -> Unit): View {
+        val erase = icon == R.drawable.ic_delete
         val r = context.row {
-            minimumHeight = dp(60)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = context.ripple(0, dp(18).toFloat(), p.dark)
-            addView(context.icon(icon, p.dim), lp(dp(24), dp(24), r = dp(16)))
+            tag = LINE
+            minimumHeight = dp(68)
+            setPadding(dp(14), dp(12), dp(16), dp(12))
+            addView(context.badge(icon, p, if (erase) Palette.Tone.DANGER else tone), lp(dp(40), dp(40), r = dp(14)))
             addView(context.column {
-                addView(context.label(title, 16, p.text, lines = 2))
-                if (sub != null) addView(context.label(sub, 13, p.dim, lines = 3), lp(WRAP, WRAP, t = dp(3)))
+                addView(context.label(title, 16, if (erase) p.red else p.text, lines = 2))
+                if (sub != null) addView(context.label(sub, 14, p.dim, lines = 5), lp(WRAP, WRAP, t = dp(4)))
             }, lp(0, WRAP, 1f))
-            if (end != null) addView(end, lp(dp(46), dp(28), l = dp(12)))
+            if (end != null) addView(end, lp(dp(52), dp(32), l = dp(12)))
+            if (go) addView(context.icon(R.drawable.ic_chevron, p.dim), lp(dp(20), dp(20), l = dp(8)))
             setOnClickListener { click() }
         }
         addView(r, lp(MATCH, WRAP))
@@ -646,6 +673,7 @@ class SettingsActivity : ComponentActivity() {
         /** Trang cần mở, do màn hình chính đặt trước khi gọi. */
         var want: String? = null
         private const val NONE = 0
+        private const val LINE = "dòng"
         private const val HOME = 1
         private const val LIST = 2
         private val STYLES = listOf("abc" to "Mỗi chữ cái một hàng", "list" to "Mỗi dòng một ứng dụng", "grid" to "Lưới liền")
@@ -675,8 +703,9 @@ class SettingsActivity : ComponentActivity() {
     private fun LinearLayout.accents() {
         val auto = Palette.auto(context)
         val name = (Palette.ACCENTS.getOrNull(Prefs.accent) ?: auto).name
-        addView(context.label("Màu nhấn: ${name.lowercase(VI)}", 16, p.text), lp(MATCH, WRAP, l = dp(12), t = dp(16)))
-        addView(context.row {
+        val box = context.column()
+        box.addView(context.label("Màu nhấn: ${name.lowercase(VI)}", 16, p.text), lp(MATCH, WRAP, l = dp(16), t = dp(12)))
+        box.addView(context.row {
             for (i in listOf(Palette.AUTO) + Palette.ACCENTS.indices) {
                 val a = Palette.ACCENTS.getOrNull(i) ?: auto
                 val on = i == Prefs.accent
@@ -691,6 +720,7 @@ class SettingsActivity : ComponentActivity() {
                 }, lp(0, dp(52), 1f))
             }
         }, lp(MATCH, WRAP, l = dp(4), t = dp(4), r = dp(4)))
+        addView(box, lp(MATCH, WRAP))
     }
 
     // Ứng dụng ẩn
@@ -715,19 +745,19 @@ class SettingsActivity : ComponentActivity() {
         list.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             override fun getItemCount() = apps.size
             override fun onCreateViewHolder(g: ViewGroup, t: Int) = object : RecyclerView.ViewHolder(row {
-                minimumHeight = dp(60)
-                setPadding(dp(20), dp(6), dp(20), dp(6))
-                background = ripple(0, 0f, p.dark)
-                addView(ImageView(context), lp(dp(42), dp(42), r = dp(16)))
+                minimumHeight = dp(64)
+                setPadding(dp(14), dp(8), dp(16), dp(8))
+                addView(ImageView(context), lp(dp(40), dp(40), r = dp(14)))
                 addView(label("", 16, p.text), lp(0, WRAP, 1f))
-                addView(toggle(false, p), lp(dp(46), dp(28)))
-                layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+                addView(toggle(false, p), lp(dp(52), dp(32), l = dp(8)))
+                layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(dp(16), 0, dp(16), dp(3)) }
             }) {}
 
             override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) {
                 val a = apps[i]
                 val r = h.itemView as LinearLayout
                 val img = r.getChildAt(0) as ImageView
+                r.background = groupShape(p, i == 0, i == apps.lastIndex)
                 img.tag = a.key
                 img.setImageDrawable(null)
                 IconCache.load(a.key) { if (img.tag == a.key) img.setImageBitmap(it) }
@@ -786,7 +816,7 @@ class SettingsActivity : ComponentActivity() {
         }
         val uri = data.data ?: return
         if (code == 1) export(uri)
-        if (code == 2) confirm("Khôi phục từ tệp này?", "Bố cục, cài đặt, việc cần làm và ghi chú hiện tại sẽ bị thay thế.", "Khôi phục") { import(uri) }
+        if (code == 2) confirm("Khôi phục từ tệp này?", "Bố cục, cài đặt, việc cần làm và ghi chú hiện tại sẽ bị thay thế.", "Khôi phục", danger = true) { import(uri) }
     }
 
     private fun export(uri: Uri) {

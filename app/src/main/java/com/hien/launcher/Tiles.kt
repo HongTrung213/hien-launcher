@@ -37,12 +37,12 @@ fun Context.open(i: Intent, fail: String = "Không có ứng dụng phù hợp")
 }
 
 /** Đồng hồ lớn bên trái, thời tiết bên phải, dòng ngày dương và âm lịch bên dưới. */
-class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity: () -> Unit) : LinearLayout(ctx) {
+class ClockTile(ctx: Context, glass: Palette, color: Int, shadow: Boolean, private val pickCity: () -> Unit) : LinearLayout(ctx) {
     private val style = Prefs.clockStyle
-    private val time = ctx.label("", 64, color, if (style == 2) Font.bold(ctx) else Font.light(ctx))
-    private val date = ctx.label("", 15, color, Font.medium(ctx))
-    private val temp = ctx.label("", if (style == 1) 15 else 30, color, if (style == 1) Font.medium(ctx) else Font.light(ctx))
-    private val sky = ctx.label("", 13, color, Font.medium(ctx))
+    private val time = ctx.label("", 72, color, if (style == 2) Font.bold(ctx) else Font.light(ctx))
+    private val date = ctx.label("", 16, color, Font.medium(ctx))
+    private val temp = ctx.label("", if (style == 1) 16 else 24, color, Font.medium(ctx))
+    private val sky = ctx.label("", 14, color, Font.medium(ctx))
     private val skyIcon = ctx.icon(R.drawable.ic_partly, color)
     private val weather = LinearLayout(ctx)
 
@@ -68,17 +68,22 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         }
         addView(left, lp(0, WRAP, 1f))
         weather.orientation = VERTICAL
-        weather.gravity = if (style == 1) Gravity.CENTER else Gravity.END
-        val s = dp(if (style == 1) 18 else 28)
+        weather.gravity = Gravity.CENTER_HORIZONTAL
+        val s = dp(if (style == 1) 18 else 24)
+        if (style != 1) { // viên kính: đọc được trên mọi hình nền và nhìn là biết chạm được
+            weather.background = ctx.ripple(glass.card, dp(Corner.CARD).toFloat(), glass.dark)
+            weather.setPadding(dp(16), dp(12), dp(16), dp(12))
+            weather.springy()
+        }
         weather.addView(ctx.row {
             addView(skyIcon, lp(s, s, r = dp(6)))
             addView(temp)
         }, lp(WRAP, WRAP))
         if (style != 1) weather.addView(sky, lp(WRAP, WRAP, t = dp(4)))
-        weather.minimumHeight = dp(if (style == 1) 32 else 48)
+        weather.minimumHeight = dp(48)
         weather.setOnClickListener { pickCity() }
         if (style != 1) addView(weather, lp(WRAP, WRAP, l = dp(8)))
-        if (shadow) for (v in listOf(time, date, temp, sky)) v.setShadowLayer(dp(3).toFloat(), 0f, dp(.75).toFloat(), 0x4D000000)
+        if (shadow) for (v in if (style == 1) listOf(time, date, temp, sky) else listOf(time, date)) v.setShadowLayer(dp(3).toFloat(), 0f, dp(.75).toFloat(), 0x4D000000)
         update()
     }
 
@@ -87,8 +92,11 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
         super.onSizeChanged(w, h, ow, oh)
         val d = resources.displayMetrics.density
         post {
-            time.textSize = minOf(64f, h / d * .62f, w / d * .22f).coerceAtLeast(20f)
-            date.textSize = if (h / d < 74 || w / d < 240) 12f else 15f
+            val k = resources.configuration.fontScale
+            date.textSize = if (h / d < 74 || w / d < 240) 12f else 14f
+            // Giờ lấy phần cao còn lại sau dòng ngày, tính theo dp để chữ hệ thống lớn không đẩy dòng ngày ra ngoài ô
+            time.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, minOf(72f, (h / d - 20 * k) * .78f, w / d * .2f).coerceAtLeast(20f))
+            sky.visibility = if (style == 1 || h / d > 50 * k + 26) View.VISIBLE else View.GONE
             weather.visibility = if (w / d < 240 || !Prefs.clockWeather) View.GONE else View.VISIBLE
         }
     }
@@ -122,14 +130,18 @@ class ClockTile(ctx: Context, color: Int, shadow: Boolean, private val pickCity:
 class SearchTile(ctx: Context, p: Palette, click: () -> Unit) : FrameLayout(ctx) {
     init {
         val bar = ctx.row {
-            setPadding(dp(16), 0, dp(16), 0)
-            background = ctx.ripple(p.card, dp(25).toFloat(), p.dark)
-            addView(ctx.icon(R.drawable.ic_search, p.text), lp(dp(22), dp(22), r = dp(12)))
-            addView(ctx.label("Tìm ứng dụng hoặc trên web", 15, p.dim), lp(0, WRAP, 1f))
+            setPadding(dp(8), 0, dp(20), 0)
+            springy(.98f)
+            background = ctx.ripple(p.card, dp(Corner.PILL).toFloat(), p.dark)
+            addView(ctx.icon(R.drawable.ic_search, p.onAccent).apply {
+                background = round(p.accent, dp(Corner.PILL).toFloat())
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+            }, lp(dp(40), dp(40), r = dp(12)))
+            addView(ctx.label("Tìm ứng dụng hoặc trên web", 16, p.dim), lp(0, WRAP, 1f))
             setOnClickListener { click() }
             contentDescription = "Tìm ứng dụng hoặc trên web"
         }
-        addView(bar, LayoutParams(MATCH, dp(50), Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
+        addView(bar, LayoutParams(MATCH, dp(56), Gravity.CENTER).apply { setMargins(dp(8), 0, dp(8), 0) })
     }
 }
 

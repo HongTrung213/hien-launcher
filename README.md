@@ -2,11 +2,11 @@
 
 Launcher Android tiếng Việt: gọn, nhẹ, bố cục quen tay với người từng dùng Microsoft Launcher. Không quảng cáo, không thu thập dữ liệu.
 
-![Màn hình chính, danh sách ứng dụng, nhắc việc và ghi chú](docs/man-hinh.png)
+![Màn hình chính, danh sách ứng dụng, trang bên trái, bong bóng chat và cài đặt](docs/man-hinh.png)
 
 ## Tải và cài
 
-1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 1.10.0, khoảng 600 KB).
+1. Trên điện thoại, chạm **[Tải Hien.apk](https://github.com/HongTrung213/hien-launcher/raw/main/tai-ve/Hien.apk)** (phiên bản 2.0.0, khoảng 700 KB).
 2. Mở tệp vừa tải. Nếu máy hỏi, cho phép trình duyệt "Cài ứng dụng không rõ nguồn gốc".
 3. Mở **Cài đặt Hiên** và chạm **Đặt làm màn hình chính**.
 
@@ -71,6 +71,8 @@ Cần JDK 17 trở lên và Android SDK 36.
 ```
 
 `keystore.properties` gồm `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Tệp này và khóa ký không nằm trong kho.
+
+Quy tắc màu, chữ, hình khối và chuyển động nằm ở [docs/giao-dien.md](docs/giao-dien.md).
 
 ## Ghi nhận
 

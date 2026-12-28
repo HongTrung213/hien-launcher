@@ -114,18 +114,26 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
         })
     }
 
+    /** Góc nhỏ ở phía người nói, nên nhìn là biết tin của ai mà không cần màu. */
+    private fun said(color: Int, mine: Boolean) = android.graphics.drawable.GradientDrawable().apply {
+        setColor(color)
+        val a = dp(20).toFloat()
+        val s = dp(Corner.JOINT).toFloat()
+        cornerRadii = if (mine) floatArrayOf(a, a, a, a, s, s, a, a) else floatArrayOf(a, a, a, a, a, a, s, s)
+    }
+
     private fun card(c: Chat) = context.column {
-        background = round(p.ground, dp(26).toFloat())
+        background = round(p.ground, dp(Corner.SHEET).toFloat())
         clipToOutline = true
         isClickable = true // chạm trong thẻ không đóng bảng
         addView(context.row {
-            setPadding(dp(12), dp(10), dp(6), dp(10))
-            addView(FaceView(context, c), lp(dp(48), dp(48), r = dp(10)))
+            setPadding(dp(16), dp(12), dp(8), dp(8))
+            addView(FaceView(context, c), lp(dp(48), dp(48), r = dp(12)))
             addView(context.column {
-                addView(context.label(c.title, 17, p.text, Font.bold(context)))
-                addView(context.label(if (c.demo) "Hiên" else Bubbles.label(c.pkg), 13, p.dim), lp(MATCH, WRAP, t = dp(3)))
+                addView(context.label(c.title, 18, p.text, Font.bold(context)))
+                addView(context.label(if (c.demo) "Hiên" else Bubbles.label(c.pkg), 14, p.dim), lp(MATCH, WRAP, t = dp(3)))
             }, lp(0, WRAP, 1f))
-            if (!c.demo) addView(context.pill("Mở", p) { Bubbles.enter(context, c); close() }.apply { contentDescription = "Mở trong ${Bubbles.label(c.pkg)}" }, lp(WRAP, dp(44)))
+            if (!c.demo) addView(context.pill("Mở", p) { Bubbles.enter(context, c); close() }.apply { contentDescription = "Mở trong ${Bubbles.label(c.pkg)}" }, lp(WRAP, dp(48)))
             addView(context.iconButton(R.drawable.ic_close, p.dim, "Bỏ bong bóng này", p.dark) { Bubbles.drop(c) }, lp(dp(48), dp(48)))
         })
         list = context.column { gravity = Gravity.BOTTOM; setPadding(dp(14), dp(4), dp(14), dp(10)) }
@@ -137,13 +145,14 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
             isHorizontalScrollBarEnabled = false
             addView(context.row {
                 setPadding(dp(12), 0, dp(12), dp(8))
-                for (a in c.actions) addView(context.pill(a.title.toString(), p) { if (!Bubbles.press(a)) toast(context, "Ứng dụng không nhận nút này") }, lp(WRAP, dp(44), r = dp(6)))
-                if (canReply) for (e in EMOJI) addView(context.label(e, 22, p.text).apply {
+                for (a in c.actions) addView(context.pill(a.title.toString(), p) { if (!Bubbles.press(a)) toast(context, "Ứng dụng không nhận nút này") }, lp(WRAP, dp(48), r = dp(8)))
+                if (canReply) for (e in EMOJI) addView(context.label(e, 24, p.text).apply {
                     gravity = Gravity.CENTER
                     contentDescription = "Gửi $e"
-                    background = context.ripple(0, dp(22).toFloat(), p.dark)
+                    background = context.ripple(p.card, dp(Corner.INNER).toFloat(), p.dark)
+                    springy(.88f)
                     setOnClickListener { say(c, e) }
-                }, lp(dp(46), dp(44)))
+                }, lp(dp(48), dp(48), r = dp(8)))
             })
         }, lp(MATCH, WRAP))
         if (canReply) addView(replyBar(c), lp(MATCH, WRAP, l = dp(12), r = dp(12), b = dp(12)))
@@ -161,8 +170,8 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
             maxLines = 4
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
-            background = round(p.field, dp(22).toFloat())
-            setPadding(dp(16), dp(11), dp(16), dp(11))
+            background = round(p.card, dp(Corner.CARD).toFloat())
+            setPadding(dp(18), dp(13), dp(18), dp(13))
         }
         addView(box, lp(0, WRAP, 1f))
         box.addTextChangedListener(object : android.text.TextWatcher {
@@ -171,14 +180,15 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, n: Int) {}
         })
         addView(context.icon(R.drawable.ic_send, p.onAccent, "Gửi").apply {
-            background = context.ripple(p.accent, dp(23).toFloat(), p.dark)
-            setPadding(dp(11), dp(11), dp(11), dp(11))
+            background = context.ripple(p.accent, dp(Corner.PILL).toFloat(), p.dark)
+            springy(.9f)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
             setOnClickListener {
                 val t = box.text.toString().trim()
                 if (t.isEmpty()) return@setOnClickListener
                 if (say(c, t)) box.setText("")
             }
-        }, lp(dp(46), dp(46), l = dp(8)))
+        }, lp(dp(48), dp(48), l = dp(8)))
     }
 
     private fun fillLines() {
@@ -196,15 +206,15 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
                 l.addView(ImageView(context).apply {
                     setImageBitmap(b)
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    background = round(p.card, dp(19).toFloat())
+                    background = round(p.card, dp(20).toFloat()) // góc phải đều nhau thì Android mới cắt được ảnh
                     clipToOutline = true
                     contentDescription = "Xem ảnh"
                     setOnClickListener { zoom(b) }
-                }, lp(w, h, t = dp(5)).apply { gravity = side })
+                }, lp(w, h, t = dp(6)).apply { gravity = side })
             }
             if (m.text.isNotEmpty() || m.picture == null) l.addView(context.label(m.said, 16, if (m.mine) p.onAccent else p.text, lines = 60).apply {
-                setPadding(dp(14), dp(9), dp(14), dp(9))
-                background = round(if (m.mine) p.accent else p.card, dp(19).toFloat())
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                background = said(if (m.mine) p.accent else p.card, m.mine)
                 maxWidth = resources.displayMetrics.widthPixels * 74 / 100
                 setLineSpacing(dp(2).toFloat(), 1f)
                 setOnLongClickListener {
@@ -212,7 +222,7 @@ class ChatPanel(ctx: Context, private val close: () -> Unit) : FrameLayout(ctx) 
                     toast(context, "Đã chép tin nhắn")
                     true
                 }
-            }, lp(WRAP, WRAP, t = dp(5)).apply { gravity = side })
+            }, lp(WRAP, WRAP, t = dp(6)).apply { gravity = side })
         }
         c.lines.lastOrNull()?.let { l.addView(context.label(Time.moment(context, it.at), 12, p.dim), lp(WRAP, WRAP, l = dp(14), t = dp(6), r = dp(14)).apply { gravity = if (it.mine) Gravity.END else Gravity.START }) }
         toEnd()

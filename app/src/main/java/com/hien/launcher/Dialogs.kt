@@ -11,19 +11,29 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ScrollView
 
-private fun Activity.show(title: String, body: View?, p: Palette, build: AlertDialog.Builder.() -> Unit): AlertDialog? = safe("hộp thoại") {
+private fun Activity.show(title: String, body: View?, p: Palette, danger: Boolean = false, build: AlertDialog.Builder.() -> Unit): AlertDialog? = safe("hộp thoại") {
     val theme = if (p.dark) android.R.style.Theme_Material_Dialog_Alert else android.R.style.Theme_Material_Light_Dialog_Alert
     val d = AlertDialog.Builder(this, theme).apply {
-        setCustomTitle(label(title, 19, p.text, Font.bold(this@show), 3).apply { setPadding(dp(24), dp(24), dp(24), dp(8)) })
+        setCustomTitle(label(title, 22, p.text, Font.bold(this@show), 3).apply { setPadding(dp(24), dp(24), dp(24), dp(8)) })
         if (body != null) setView(body.apply { setBackgroundColor(p.card) }) // Android 9 tô xám phần giữa hộp
         build()
     }.create()
-    d.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(round(p.card, dp(26).toFloat()), dp(20)))
+    d.window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(round(p.card, dp(Corner.SHEET).toFloat()), dp(20)))
     d.show()
+    // Một nút chính tô đặc; nút phụ chỉ có chữ; việc không lấy lại được thì đỏ và đứng riêng bên trái
     for (b in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) d.getButton(b)?.apply {
-        setTextColor(p.accent)
+        val main = b == AlertDialog.BUTTON_POSITIVE
+        setTextColor(if (main) (if (danger) p.onAlarm else p.onAccent) else if (b == AlertDialog.BUTTON_NEUTRAL) p.red else p.accent)
+        background = ripple(if (!main) 0 else if (danger) p.alarm else p.accent, dp(Corner.PILL).toFloat(), p.dark)
         isAllCaps = false
-        typeface = Font.medium(context)
+        typeface = Font.bold(context)
+        textSize = 14f
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = dp(48)
+        setPadding(dp(if (main) 22 else 14), 0, dp(if (main) 22 else 14), 0)
+        (layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { it.marginStart = dp(if (main) 8 else 0); it.height = dp(48); layoutParams = it }
+        (parent as? android.view.ViewGroup)?.setPadding(dp(16), dp(12), dp(20), dp(16))
     }
     d
 }
@@ -39,8 +49,8 @@ fun Activity.ask(title: String, value: String, hint: String, multi: Boolean, del
         setHintTextColor(p.dim)
         textSize = 16f
         typeface = Font.regular(context)
-        background = round(p.field, dp(14).toFloat())
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = round(p.field, dp(Corner.INNER).toFloat())
+        setPadding(dp(16), dp(14), dp(16), dp(14))
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or (if (multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
         if (multi) {
             minLines = 4
@@ -61,10 +71,10 @@ fun Activity.ask(title: String, value: String, hint: String, multi: Boolean, del
     e.requestFocus()
 }
 
-fun Activity.confirm(title: String, message: String, yes: String, no: String? = "Hủy", run: () -> Unit) {
+fun Activity.confirm(title: String, message: String, yes: String, no: String? = "Hủy", danger: Boolean = false, run: () -> Unit) {
     val p = Palette(this)
-    val body = label(message, 15, p.dim, lines = 40).apply { setPadding(dp(24), dp(4), dp(24), dp(8)); setLineSpacing(dp(3).toFloat(), 1f) }
-    show(title, ScrollView(this).apply { addView(body) }, p) {
+    val body = label(message, 16, p.dim, lines = 40).apply { setPadding(dp(24), dp(4), dp(24), dp(8)); setLineSpacing(dp(3).toFloat(), 1f) }
+    show(title, ScrollView(this).apply { addView(body) }, p, danger) {
         setPositiveButton(yes) { _, _ -> run() }
         if (no != null) setNegativeButton(no, null)
     }
@@ -76,17 +86,17 @@ fun Activity.choose(title: String, options: List<String>, current: Int, pick: (I
     val col = column { setPadding(dp(12), dp(4), dp(12), 0) }
     options.forEachIndexed { i, o ->
         col.addView(row {
-            minimumHeight = dp(48)
-            setPadding(dp(12), 0, dp(12), 0)
-            background = ripple(if (i == current) p.soft else 0, dp(14).toFloat(), p.dark)
-            addView(label(o, 16, if (i == current) p.accent else p.text, if (i == current) Font.medium(context) else Font.regular(context)), lp(0, WRAP, 1f))
-            if (i == current) addView(icon(R.drawable.ic_check, p.accent, "Đang chọn"), lp(dp(22), dp(22)))
+            minimumHeight = dp(52)
+            setPadding(dp(16), 0, dp(14), 0)
+            background = ripple(if (i == current) p.soft else 0, dp(Corner.INNER).toFloat(), p.dark)
+            addView(label(o, 16, if (i == current) p.onSoft else if (o.startsWith("Xóa")) p.red else p.text, if (i == current) Font.bold(context) else Font.regular(context)), lp(0, WRAP, 1f))
+            if (i == current) addView(icon(R.drawable.ic_check, p.onSoft, "Đang chọn"), lp(dp(22), dp(22)))
             setOnClickListener { d?.dismiss(); pick(i) }
         }, lp(MATCH, WRAP))
     }
     val scroll = ScrollView(this).apply { addView(col) }
     d = show(title, scroll, p) { setNegativeButton("Hủy", null) }
-    if (current > 5) scroll.post { scroll.scrollTo(0, (current - 2) * dp(48)) }
+    if (current > 5) scroll.post { scroll.scrollTo(0, (current - 2) * dp(52)) }
 }
 
 fun Activity.chooseCity(done: () -> Unit) {
@@ -132,17 +142,17 @@ fun Activity.editTask(t: Notebook.Task?) {
         setHintTextColor(p.dim)
         textSize = 16f
         typeface = Font.regular(context)
-        background = round(p.field, dp(14).toFloat())
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = round(p.field, dp(Corner.INNER).toFloat())
+        setPadding(dp(16), dp(14), dp(16), dp(14))
         maxLines = 4
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
     }
-    val whenText = label("", 15, p.text)
-    val repeatText = label("", 15, p.text)
+    val whenText = label("", 16, p.text)
+    val repeatText = label("", 16, p.text)
     fun line(icon: Int, v: android.widget.TextView, click: () -> Unit) = row {
         minimumHeight = dp(48)
         setPadding(dp(12), 0, dp(4), 0)
-        background = ripple(0, dp(14).toFloat(), p.dark)
+        background = ripple(0, dp(Corner.INNER).toFloat(), p.dark)
         addView(icon(icon, p.accent), lp(dp(22), dp(22), r = dp(14)))
         addView(v, lp(0, WRAP, 1f))
         setOnClickListener { click() }
@@ -166,7 +176,7 @@ fun Activity.editTask(t: Notebook.Task?) {
         addView(e, lp(MATCH, WRAP))
         addView(line(R.drawable.ic_clock, whenText) { pickMoment(at) { set(it) } }.apply {
             clear = iconButton(R.drawable.ic_close, p.dim, "Bỏ giờ nhắc", p.dark) { set(0) }
-            addView(clear, lp(dp(44), dp(44)))
+            addView(clear, lp(dp(48), dp(48)))
         }, lp(MATCH, WRAP, t = dp(8)))
         repeatLine = line(R.drawable.ic_repeat, repeatText) {
             choose("Lặp lại", Repeat.entries.map { it.title }, repeat.ordinal) { repeat = Repeat.entries[it]; touched = true; paint() }
@@ -185,7 +195,7 @@ fun Activity.editTask(t: Notebook.Task?) {
                 if (now.get(java.util.Calendar.HOUR_OF_DAY) < 20) "Tối nay" to { day(0, 20) } else "Tối mai" to { day(1, 20) },
                 "Sáng mai" to { day(1, 8) })
             quick.forEachIndexed { i, (name, time) ->
-                addView(pill(name, p) { set(time()) }.apply { setPadding(dp(4), 0, dp(4), 0) }, lp(0, dp(44), 1f, l = if (i == 0) 0 else dp(8)))
+                addView(pill(name, p) { set(time()) }.apply { setPadding(dp(4), 0, dp(4), 0) }, lp(0, dp(48), 1f, l = if (i == 0) 0 else dp(8)))
             }
         }, lp(MATCH, WRAP, t = dp(6)))
     }

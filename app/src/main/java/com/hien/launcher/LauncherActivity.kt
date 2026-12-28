@@ -380,7 +380,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     private fun viewFor(i: Item): View {
         val long = View.OnLongClickListener { lift(it, i, Source.HOME); true }
         return when (i.type) {
-            Type.CLOCK -> ClockTile(this, ink, !lightWallpaper) { openWeather() }.also { c ->
+            Type.CLOCK -> ClockTile(this, glass, ink, !lightWallpaper) { openWeather() }.also { c ->
                 clocks += c
                 c.setOnLongClickListener(long)
                 passLong(c, c)
@@ -398,9 +398,9 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
                 v.visibility = View.VISIBLE
                 v.setPadding(dp(4), dp(4), dp(4), dp(4))
                 v.post { reportSize(i) }
-            }) ?: label(if (CrashGuard.safeMode) "Tiện ích đang tạm tắt" else "Tiện ích không còn dùng được", 13, p.dim, lines = 3).apply {
+            }) ?: label(if (CrashGuard.safeMode) "Tiện ích đang tạm tắt" else "Tiện ích không còn dùng được", 14, p.dim, lines = 3).apply {
                 gravity = Gravity.CENTER
-                background = android.graphics.drawable.InsetDrawable(round(p.card, dp(18).toFloat()), dp(4))
+                background = android.graphics.drawable.InsetDrawable(round(p.card, dp(Corner.INNER).toFloat()), dp(4))
                 setOnLongClickListener(long)
             }
             else -> BubbleView(this).apply {
@@ -426,7 +426,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     /** Hình của một tiện ích Hiên, đúng như khi nằm trên màn hình chính. */
     fun tilePicture(b: Builtin, width: Int): Bitmap? = safe("hình tiện ích") {
         val v = when (b) {
-            Builtin.CLOCK -> ClockTile(this, ink, !lightWallpaper) {}
+            Builtin.CLOCK -> ClockTile(this, glass, ink, !lightWallpaper) {}
             Builtin.SEARCH -> SearchTile(this, glass) {}
             Builtin.QUICK -> QuickTile(this) { fillQuick(it, mutableListOf(), glass) }
             Builtin.MONTH -> MonthTile(this, glass)
@@ -776,7 +776,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         if (i.type in setOf(Type.APP, Type.SHORTCUT, Type.FOLDER)) acts += MenuAction("Đổi biểu tượng và tên", R.drawable.ic_edit) { showOverlay(IconEditor(this, p, i)) }
         if (app) {
             acts += MenuAction("Thông tin ứng dụng", R.drawable.ic_info) { Apps.details(i.key, i.serial) }
-            if (removable(i)) acts += MenuAction("Gỡ cài đặt", R.drawable.ic_delete) { Apps.uninstall(this, i.key) }
+            if (removable(i)) acts += MenuAction("Gỡ cài đặt", R.drawable.ic_delete, danger = true) { Apps.uninstall(this, i.key) }
         }
         if (acts.isEmpty()) return toast(this, "Bố cục đang khóa. Mở khóa trong Cài đặt Hiên.")
         overlays.filterIsInstance<Menu>().forEach(::closeOverlay)
@@ -1025,7 +1025,7 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
     }
 
     private fun paintQuick(v: android.widget.ImageView, on: Boolean, p: Palette) {
-        v.background = ripple(if (on) p.accent else if (p === glass) p.card else p.field, dp(26).toFloat(), p.dark)
+        v.background = ripple(if (on) p.accent else if (p === glass) p.card else p.field, dp(if (on) Corner.INNER else Corner.SHEET).toFloat(), p.dark)
         v.imageTintList = tint(if (on) p.onAccent else p.text)
     }
 
@@ -1033,11 +1033,11 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
         val bare = p === glass
         fun panel(q: String, old: String) = Intent(if (Build.VERSION.SDK_INT >= 29) q else old)
         fun add(icon: Int, name: String, run: () -> Unit): android.widget.ImageView {
-            val b = icon(icon, p.text, name).apply { setPadding(dp(14), dp(14), dp(14), dp(14)); setOnClickListener { run() } }
+            val b = icon(icon, p.text, name).apply { setPadding(dp(16), dp(16), dp(16), dp(16)); setOnClickListener { run() }; springy(.92f) }
             paintQuick(b, false, p)
             into.addView(column {
                 gravity = Gravity.CENTER_HORIZONTAL
-                addView(b, lp(dp(52), dp(52)))
+                addView(b, lp(dp(56), dp(56)))
                 addView(label(name, Prefs.labelSize, if (bare) p.text else p.dim, Font.medium(context)).apply {
                     if (bare && p.dark) setShadowLayer(dp(2.5).toFloat(), 0f, dp(.75).toFloat(), 0x59000000)
                 }, lp(WRAP, WRAP, t = dp(7)))
@@ -1091,64 +1091,53 @@ class LauncherActivity : ComponentActivity(), Workspace.Callback, DragLayer.Targ
 
 /** Bảng dưới cùng khi nhấn giữ chỗ trống. */
 @SuppressLint("ViewConstructor")
-class HomePanel(host: LauncherActivity, p: Palette) : Overlay(host, 0x59000000) {
+class HomePanel(host: LauncherActivity, p: Palette) : Overlay(host, SCRIM) {
     init {
         val card = host.column {
-            background = round(p.card, dp(28).toFloat())
-            setPadding(dp(8), dp(12), dp(8), dp(12))
+            background = round(p.card, dp(Corner.SHEET).toFloat())
+            setPadding(dp(8), dp(16), dp(8), dp(8))
             isClickable = true
         }
         val all = listOf(
-            Triple(R.drawable.ic_edit, "Nội dung màn hình") { host.openSettings("content") },
-            Triple(R.drawable.ic_apps, "Danh sách ứng dụng") { host.openSettings("drawer") },
-            Triple(R.drawable.ic_page, "Trang bên trái") { host.openSettings("feed") },
-            Triple(R.drawable.ic_wallpaper, "Hình nền") { host.openSettings("wall") },
-            Triple(R.drawable.ic_widgets, "Thêm tiện ích") { host.unlocked { host.showOverlay(WidgetPicker(host, p)) } },
-            Triple(R.drawable.ic_add_page, "Thêm trang") { host.addPage() },
-            Triple(R.drawable.ic_grid, "Quản lý trang") { host.managePages() },
-            Triple(R.drawable.ic_settings, "Cài đặt Hiên") { host.openSettings() },
+            Blocks.Tile(R.drawable.ic_edit, "Nội dung màn hình", tone = Palette.Tone.LAYOUT) { host.openSettings("content") },
+            Blocks.Tile(R.drawable.ic_apps, "Danh sách ứng dụng", tone = Palette.Tone.LAYOUT) { host.openSettings("drawer") },
+            Blocks.Tile(R.drawable.ic_page, "Trang bên trái", tone = Palette.Tone.DAILY) { host.openSettings("feed") },
+            Blocks.Tile(R.drawable.ic_wallpaper, "Hình nền", tone = Palette.Tone.LOOK) { host.openSettings("wall") },
+            Blocks.Tile(R.drawable.ic_widgets, "Thêm tiện ích", tone = Palette.Tone.DAILY) { host.unlocked { host.showOverlay(WidgetPicker(host, p)) } },
+            Blocks.Tile(R.drawable.ic_add_page, "Thêm trang", tone = Palette.Tone.LAYOUT) { host.addPage() },
+            Blocks.Tile(R.drawable.ic_grid, "Quản lý trang", tone = Palette.Tone.LAYOUT) { host.managePages() },
+            Blocks.Tile(R.drawable.ic_settings, "Cài đặt Hiên", tone = Palette.Tone.MAIN) { host.openSettings() },
         )
-        for (line in all.chunked(4)) card.addView(host.row {
-            for ((icon, name, run) in line) addView(host.column {
-                gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, dp(10), 0, dp(8))
-                background = host.ripple(0, dp(18).toFloat(), p.dark)
-                addView(host.icon(icon, p.accent), lp(dp(28), dp(28)))
-                addView(host.label(name, 13, p.text, Font.medium(host), 2).apply { gravity = Gravity.CENTER_HORIZONTAL; minLines = 2 }, lp(MATCH, WRAP, t = dp(8)))
-                contentDescription = name
-                setOnClickListener { close(); run() }
-            }, lp(0, WRAP, 1f))
-        })
+        card.addView(Blocks(host, p).tiles(all.map { t -> Blocks.Tile(t.icon, t.name, tone = t.tone) { close(); t.run() } }))
         addView(card, LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), host.insetBottom + dp(12)) })
         card.translationY = dp(60).toFloat()
-        card.animate().translationY(0f).setDuration(240).setInterpolator(EASE).start()
+        card.animate().translationY(0f).setDuration(Motion.ENTER).setInterpolator(EASE).start()
     }
 }
 
 /** Lời chào lần đầu, kèm nút đặt làm màn hình chính. */
 @SuppressLint("ViewConstructor")
-class Welcome(host: LauncherActivity, p: Palette) : Overlay(host, 0x99000000.toInt()) {
+class Welcome(host: LauncherActivity, p: Palette) : Overlay(host, SCRIM) {
     init {
+        // Ba thao tác đủ để dùng ngay; phần còn lại nằm trong bảng nhấn giữ và trong Cài đặt
         val tips = listOf(
-            R.drawable.ic_apps to "Vuốt lên ở giữa màn hình để mở mọi ứng dụng.",
-            R.drawable.ic_dock to "Kéo ứng dụng hay dùng xuống hàng dưới cùng để luôn thấy ở mọi trang.",
-            R.drawable.ic_page to "Vuốt sang phải để xem việc cần làm, ghi chú và lịch.",
-            R.drawable.ic_gesture to "Nhấn giữ biểu tượng để dời chỗ, chồng hai cái lên nhau để tạo thư mục.",
-            R.drawable.ic_add_page to "Nhấn giữ chỗ trống để thêm trang, nhấn giữ ứng dụng để đổi biểu tượng.",
+            Triple(R.drawable.ic_apps, Palette.Tone.LAYOUT, "Vuốt lên để mở mọi ứng dụng."),
+            Triple(R.drawable.ic_page, Palette.Tone.DAILY, "Vuốt sang phải để xem việc cần làm, ghi chú và lịch."),
+            Triple(R.drawable.ic_gesture, Palette.Tone.LOOK, "Nhấn giữ biểu tượng hay chỗ trống để sắp xếp và tùy chỉnh."),
         )
         val card = host.column {
-            background = round(p.card, dp(28).toFloat())
+            background = round(p.card, dp(Corner.SHEET).toFloat())
             setPadding(dp(24), dp(26), dp(24), dp(18))
             isClickable = true
-            addView(host.label("Chào mừng bạn đến với Hiên", 21, p.text, Font.bold(host), 2))
-            for ((i, t) in tips) addView(host.row {
-                addView(host.icon(i, p.accent), lp(dp(24), dp(24), r = dp(14)))
-                addView(host.label(t, 15, p.text, lines = 4).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(0, WRAP, 1f))
-            }, lp(MATCH, WRAP, t = dp(18)))
+            addView(host.label("Chào mừng bạn đến với Hiên", 22, p.text, Font.bold(host), 2))
+            for ((i, tone, t) in tips) addView(host.row {
+                addView(host.badge(i, p, tone, 48), lp(dp(48), dp(48), r = dp(16)))
+                addView(host.label(t, 16, p.text, lines = 4).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(0, WRAP, 1f))
+            }, lp(MATCH, WRAP, t = dp(20)))
             if (!host.isHome()) {
-                addView(host.pill("Đặt làm màn hình chính", p, true) { close(); host.becomeHome() }, lp(MATCH, dp(50), t = dp(24)))
-                addView(host.pill("Dùng thử trước", p) { close() }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(MATCH, dp(48), t = dp(4)))
-            } else addView(host.pill("Bắt đầu", p, true) { close() }, lp(MATCH, dp(50), t = dp(24)))
+                addView(host.pill("Đặt làm màn hình chính", p, true) { close(); host.becomeHome() }, lp(MATCH, dp(52), t = dp(28)))
+                addView(host.quiet("Dùng thử trước", p) { close() }, lp(MATCH, dp(48), t = dp(4)))
+            } else addView(host.pill("Bắt đầu", p, true) { close() }, lp(MATCH, dp(52), t = dp(28)))
         }
         addView(android.widget.ScrollView(host).apply { addView(card); isFillViewport = false },
             LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(20), host.insetTop, dp(20), host.insetBottom) })

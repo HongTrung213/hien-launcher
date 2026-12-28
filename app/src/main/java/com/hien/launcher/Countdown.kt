@@ -64,7 +64,7 @@ object Countdown {
 @SuppressLint("ViewConstructor", "SetTextI18n")
 class CountTile(private val host: LauncherActivity, p: Palette, private val item: Item, edit: () -> Unit) : PanelTile(host, p) {
     private val name = host.label("", 16, p.text, Font.bold(host))
-    private val date = host.label("", 13, p.dim)
+    private val date = host.label("", 14, p.dim)
     private val number = host.label("", 38, p.text, Font.light(host))
     private val unit = host.label("", 14, p.dim, Font.medium(host))
     private var day = ""

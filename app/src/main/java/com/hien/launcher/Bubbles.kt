@@ -634,7 +634,7 @@ class BubbleStack(private val ctx: Context, private val host: BubbleHost) {
             setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)
             append("\n").append(if (c.group && l.who != null) "${l.who}: ${l.said}" else l.said)
         }, 14, p.text, lines = 3).apply {
-            background = round(p.card, dp(18).toFloat(), p.line, dp(1))
+            background = round(p.card, dp(Corner.INNER).toFloat(), p.line, dp(1))
             setPadding(dp(14), dp(10), dp(14), dp(10))
             maxWidth = (s.x * .62f).toInt()
             setOnClickListener { open() }

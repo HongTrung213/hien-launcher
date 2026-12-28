@@ -28,6 +28,8 @@ class BubbleView(ctx: Context) : View(ctx) {
         private set
     private var shown = ""
     private var shown2 = ""
+    /** Tên một chữ chỉ dài hơn ô một chút ("Facebook") thì bóp hẹp nét chữ thay vì cắt. */
+    private var squeeze = 1f
     private var showLabel = true
     /** Biểu tượng nằm sát trên và tên được xuống dòng thứ hai, để đọc hết tên dài. */
     var twoLines = false
@@ -83,7 +85,15 @@ class BubbleView(ctx: Context) : View(ctx) {
         val room = (width - dp(if (twoLines) 4 else 6)).toFloat()
         fun cut(s: String) = TextUtils.ellipsize(s, ink, room, TextUtils.TruncateAt.END).toString()
         shown2 = ""
+        squeeze = 1f
         shown = if (!showLabel || width == 0) "" else cut(text)
+        if (shown.isNotEmpty() && shown != text && ' ' !in text) {
+            val fit = room / ink.measureText(text)
+            if (fit >= .82f) {
+                squeeze = fit
+                shown = text
+            }
+        }
         if (twoLines && shown.isNotEmpty() && shown != text) {
             // Ngắt ở dấu cách cuối cùng còn vừa dòng đầu; tên một chữ dài thì đành cắt
             val at = text.lastIndexOf(' ', ink.breakText(text, true, room, null))
@@ -108,8 +118,10 @@ class BubbleView(ctx: Context) : View(ctx) {
             BADGE.color = 0x22808080
             c.drawRoundRect(box, iconPx * .235f, iconPx * .235f, BADGE)
         }
+        ink.textScaleX = squeeze
         if (shown.isNotEmpty()) c.drawText(shown, width / 2f, box.bottom + gap - ink.fontMetrics.ascent, ink)
         if (shown2.isNotEmpty()) c.drawText(shown2, width / 2f, box.bottom + gap + line - ink.fontMetrics.ascent, ink)
+        ink.textScaleX = 1f
         if (badge == 0) return
         val number = Prefs.badges == "number"
         val r = if (number) dp(9).toFloat() else dp(6).toFloat()

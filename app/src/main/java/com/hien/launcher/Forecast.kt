@@ -12,18 +12,18 @@ import java.util.Calendar
 
 /** Bảng thời tiết: lúc này, từng giờ trong một ngày tới và bảy ngày. */
 @SuppressLint("ViewConstructor", "SetTextI18n")
-class WeatherPanel(host: LauncherActivity, private val p: Palette, w: Weather.Now) : Overlay(host, 0x66000000) {
+class WeatherPanel(host: LauncherActivity, private val p: Palette, w: Weather.Now) : Overlay(host, SCRIM) {
     init {
         val card = host.column {
-            background = round(p.ground, dp(28).toFloat())
-            setPadding(dp(20), dp(14), dp(20), dp(18))
+            background = round(p.ground, dp(Corner.SHEET).toFloat())
+            setPadding(dp(20), dp(16), dp(20), dp(20))
             isClickable = true
             clipToPadding = false // dải từng giờ cuộn sát hai mép thẻ
             clipToOutline = true
         }
         card.addView(host.row {
-            addView(host.label(Prefs.city, 18, p.text, Font.bold(host)), lp(0, WRAP, 1f))
-            addView(host.pill("Đổi nơi", p) { close(); host.pickCity() }, lp(WRAP, dp(44)))
+            addView(host.label(Prefs.city, 22, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+            addView(host.pill("Đổi nơi", p) { close(); host.pickCity() }, lp(WRAP, dp(48)))
         })
         card.addView(host.row {
             addView(host.label("${w.temp}°", 60, p.text, Font.light(host)))
@@ -34,7 +34,12 @@ class WeatherPanel(host: LauncherActivity, private val p: Palette, w: Weather.No
             }, lp(0, WRAP, 1f))
         }, lp(MATCH, WRAP, t = dp(4)))
         if (w.feels != null) card.addView(host.label("Cảm giác như ${w.feels}°, độ ẩm ${w.humidity}%, gió ${w.wind} km/h", 14, p.dim, lines = 2), lp(MATCH, WRAP, t = dp(8)))
-        Weather.advice(w)?.let { card.addView(host.label(it, 14, p.accent, Font.medium(host), 2), lp(MATCH, WRAP, t = dp(8))) }
+        Weather.advice(w)?.let { card.addView(host.row {
+            background = round(p.soft, dp(Corner.INNER).toFloat())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(host.icon(R.drawable.ic_info, p.onSoft), lp(dp(20), dp(20), r = dp(10)))
+            addView(host.label(it, 14, p.onSoft, Font.medium(host), 2), lp(0, WRAP, 1f))
+        }, lp(MATCH, WRAP, t = dp(12))) }
 
         if (w.hours.isNotEmpty()) card.addView(HorizontalScrollView(host).apply {
             isHorizontalScrollBarEnabled = false
@@ -44,24 +49,29 @@ class WeatherPanel(host: LauncherActivity, private val p: Palette, w: Weather.No
 
         val low = w.days.minOfOrNull { it.min } ?: 0
         val high = (w.days.maxOfOrNull { it.max } ?: 1).coerceAtLeast(low + 1)
+        val week = host.column {
+            background = round(p.card, dp(Corner.CARD).toFloat())
+            setPadding(dp(16), dp(8), dp(12), dp(8))
+        }
+        if (w.days.isNotEmpty()) card.addView(week, lp(MATCH, WRAP, l = -dp(8), t = dp(12), r = -dp(8)))
         w.days.forEachIndexed { i, d ->
-            card.addView(host.row {
-                minimumHeight = dp(38)
-                addView(host.label(if (i == 0) "Hôm nay" else Time.weekday(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, i) }), 15, p.text, if (i == 0) Font.medium(host) else Font.regular(host)), lp(dp(82), WRAP))
+            week.addView(host.row {
+                minimumHeight = dp(40)
+                addView(host.label(if (i == 0) "Hôm nay" else Time.weekday(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, i) }), 16, p.text, if (i == 0) Font.medium(host) else Font.regular(host)), lp(dp(82), WRAP))
                 addView(host.icon(Weather.icon(d.code, true), p.accent, Weather.describe(d.code)), lp(dp(22), dp(22)))
-                addView(host.label(if (d.rain >= 10) "${d.rain}%" else "", 13, p.dim).apply { gravity = Gravity.CENTER }, lp(dp(46), WRAP))
+                addView(host.label(if (d.rain >= 10) "${d.rain}%" else "", 14, p.dim).apply { gravity = Gravity.CENTER }, lp(dp(46), WRAP))
                 addView(host.label("${d.min}°", 14, p.dim).apply { gravity = Gravity.END }, lp(dp(30), WRAP))
                 addView(Range((d.min - low) / (high - low).toFloat(), (d.max - low) / (high - low).toFloat()), lp(0, dp(6), 1f, l = dp(10), r = dp(10)))
                 addView(host.label("${d.max}°", 14, p.text, Font.medium(host)), lp(dp(30), WRAP))
-            }, lp(MATCH, WRAP, t = if (i == 0) dp(10) else 0))
+            }, lp(MATCH, WRAP))
         }
         if (w.days.isEmpty()) card.addView(host.label("Dự báo các ngày tới sẽ hiện khi có mạng.", 14, p.dim, lines = 2), lp(MATCH, WRAP, t = dp(16)))
         addView(ScrollView(host).apply {
             isVerticalScrollBarEnabled = false
             addView(card)
-        }, LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(16), host.insetTop + dp(8), dp(16), host.insetBottom + dp(8)) })
-        card.translationY = dp(24).toFloat()
-        card.animate().translationY(0f).setDuration(220).setInterpolator(EASE).start()
+        }, LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply { setMargins(dp(12), host.insetTop + dp(8), dp(12), host.insetBottom + dp(12)) })
+        card.translationY = dp(60).toFloat()
+        card.animate().translationY(0f).setDuration(Motion.ENTER).setInterpolator(EASE).start()
     }
 
     /** Khoảng nhiệt độ của một ngày so với cả tuần. */

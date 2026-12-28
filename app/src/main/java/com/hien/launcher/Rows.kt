@@ -13,12 +13,14 @@ fun Context.listIcon(cell: Int) = minOf(IconCache.sizeFor(5) * Prefs.drawerIcon 
 /** Chữ cái ở lề trái, bên cạnh là các ứng dụng bắt đầu bằng chữ đó. */
 @SuppressLint("ViewConstructor")
 class LetterRow(ctx: Context, p: Palette, private val room: Int) : LinearLayout(ctx) {
-    private val cell = (room - dp(36)) / Prefs.drawerCols
+    private val cell = (room - dp(40)) / Prefs.drawerCols
     private val size = ctx.listIcon(cell)
-    private val mark = ctx.label("", 22, p.accent, Font.bold(ctx)).apply {
+    private val mark = ctx.label("", 18, p.onSoft, Font.bold(ctx)).apply {
         gravity = Gravity.CENTER
+        background = round(p.soft, dp(10).toFloat())
         androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
     }
+    private val card = round(p.card, dp(Corner.CARD).toFloat())
     val cells = List(Prefs.drawerCols) {
         BubbleView(ctx).apply {
             labelSp = Prefs.drawerText
@@ -30,7 +32,7 @@ class LetterRow(ctx: Context, p: Palette, private val room: Int) : LinearLayout(
     init {
         isBaselineAligned = false
         layoutParams = RecyclerView.LayoutParams(MATCH, cells[0].tallHeight(1))
-        addView(mark, lp(dp(36), size, t = dp(6)))
+        addView(mark, lp(dp(32), dp(32), l = dp(4), t = dp(6) + (size - dp(32)) / 2, r = dp(4)))
         for (c in cells) addView(c, lp(0, MATCH, 1f))
     }
 
@@ -48,13 +50,21 @@ class LetterRow(ctx: Context, p: Palette, private val room: Int) : LinearLayout(
         }
     }
 
+    /** Hàng mở gần đây nằm trong một thẻ, để không lẫn với phần xếp theo chữ cái. */
+    fun lifted(on: Boolean) {
+        if (on == (background != null)) return
+        background = if (on) card else null
+        (mark.layoutParams as LayoutParams).width = dp(if (on) 0 else 32)
+        mark.requestLayout()
+    }
+
     fun badges() = cells.forEach { if (it.visibility == VISIBLE) it.refreshBadge() }
 }
 
 /** Mỗi dòng một ứng dụng: chữ cái đầu mục (nếu xếp theo ABC), biểu tượng, tên, số thông báo. */
 @SuppressLint("ViewConstructor")
 class AppRow(ctx: Context, p: Palette, letters: Boolean) : LinearLayout(ctx) {
-    private val mark = ctx.label("", 20, p.accent, Font.bold(ctx)).apply { gravity = Gravity.CENTER }
+    private val mark = ctx.label("", 18, p.onSoft, Font.bold(ctx)).apply { gravity = Gravity.CENTER; background = round(p.soft, dp(10).toFloat()) }
     val icon = android.widget.ImageView(ctx)
     private val name = ctx.label("", Prefs.drawerText + 4, p.text)
     private val count = ctx.label("", 12, p.onAccent, Font.bold(ctx)).apply {
@@ -68,9 +78,9 @@ class AppRow(ctx: Context, p: Palette, letters: Boolean) : LinearLayout(ctx) {
     init {
         val s = ctx.listIcon(dp(80)) * 44 / 51
         gravity = Gravity.CENTER_VERTICAL
-        background = ctx.ripple(0, dp(18).toFloat(), p.dark)
+        background = ctx.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
         layoutParams = RecyclerView.LayoutParams(MATCH, s + dp(16))
-        if (letters) addView(mark, lp(dp(36), WRAP))
+        if (letters) addView(mark, lp(dp(32), dp(32), l = dp(4), r = dp(4)))
         addView(icon, lp(s, s, l = dp(if (letters) 4 else 12), r = dp(16)))
         addView(name, lp(0, WRAP, 1f))
         addView(count, lp(WRAP, dp(22), l = dp(8), r = dp(12)))
@@ -79,6 +89,7 @@ class AppRow(ctx: Context, p: Palette, letters: Boolean) : LinearLayout(ctx) {
     fun bind(a: AppInfo, letter: String = "") {
         app = a
         mark.text = letter
+        mark.visibility = if (letter.isEmpty()) INVISIBLE else VISIBLE
         name.text = a.label
         contentDescription = a.label
         if (icon.tag != a.key) icon.setImageDrawable(null)
@@ -122,7 +133,7 @@ class ListPreview(ctx: Context) : LinearLayout(ctx) {
     fun fill() {
         val p = Palette(context)
         removeAllViews()
-        background = round(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 255 * Prefs.drawerAlpha / 100), dp(24).toFloat())
+        background = round(androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 255 * Prefs.drawerAlpha / 100), dp(Corner.CARD).toFloat())
         setPadding(dp(8), dp(12), 0, 0)
         val apps = sortedApps()
         val abc = Prefs.drawerStyle == "abc" || Prefs.drawerSort != "often"
@@ -138,7 +149,9 @@ class ListPreview(ctx: Context) : LinearLayout(ctx) {
                     for (a in apps.take(8)) addView(AppRow(context, p, abc).apply { bind(a, if (seen.add(a.letter)) a.letter else "") }.also { it.layoutParams = lp(MATCH, it.layoutParams.height) })
                 }
                 else -> for (some in apps.take(Prefs.drawerCols * 4).chunked(Prefs.drawerCols)) addView(context.row {
-                    for (i in 0 until Prefs.drawerCols) addView(some.getOrNull(i)?.let { a -> gridCell(context, p, room).apply { bind(a) } } ?: View(context), lp(0, gridHeight(context, room), 1f))
+                    val cells = some.map { a -> gridCell(context, p, room).apply { bind(a) } }
+                    val tall = cells[0].fitGrid(room, *some.map { it.label }.toTypedArray())
+                    for (i in 0 until Prefs.drawerCols) addView(cells.getOrNull(i) ?: View(context), lp(0, tall, 1f))
                 }, lp(MATCH, WRAP))
             }
         }
@@ -156,6 +169,8 @@ class ListPreview(ctx: Context) : LinearLayout(ctx) {
 fun gridCell(ctx: Context, p: Palette, room: Int) = BubbleView(ctx).apply {
     labelSp = Prefs.drawerText
     style(p.text, false, ctx.listIcon(room / Prefs.drawerCols), true)
+    twoLines = true
 }
 
-fun gridHeight(ctx: Context, room: Int) = ctx.listIcon(room / Prefs.drawerCols) + ctx.dp(32 + Prefs.drawerText)
+/** Lưới nhiều cột thì tên hay bị cắt thành giống hệt nhau, nên ô có tên dài cao thêm một dòng. */
+fun BubbleView.fitGrid(room: Int, vararg names: String) = tallHeight(if (names.any { wraps(it, room / Prefs.drawerCols) }) 2 else 1)

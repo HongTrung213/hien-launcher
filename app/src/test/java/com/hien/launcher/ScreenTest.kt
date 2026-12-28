@@ -490,6 +490,114 @@ class ScreenTest {
         }
     }
 
+    /** Chữ thường cần 4,5:1 trên mọi nền mà nó nằm lên, ở mọi màu nhấn, cả sáng lẫn tối. */
+    @Test fun `mọi cặp màu chữ và nền đều đủ tương phản`() {
+        val bad = mutableListOf<String>()
+        fun over(c: Int, back: Int) = androidx.core.graphics.ColorUtils.compositeColors(c, back)
+        fun check(what: String, ink: Int, back: Int, least: Double = 4.5) {
+            val r = androidx.core.graphics.ColorUtils.calculateContrast(over(ink, back), back)
+            if (r < least) bad += "$what %.2f".format(r)
+        }
+        for (theme in listOf("light", "dark")) for (accent in 0..Palette.AUTO) {
+            Prefs.set("theme", theme)
+            Prefs.set("accent", accent)
+            val p = Palette(app)
+            val at = "$theme $accent"
+            for ((n, back) in listOf("nền" to p.ground, "thẻ" to p.card, "ô" to p.field)) {
+                check("$at chữ/$n", p.text, back, 7.0)
+                check("$at chữ mờ/$n", p.dim, back)
+                check("$at nhấn/$n", p.accent, back)
+                check("$at đỏ/$n", p.red, back)
+            }
+            check("$at nút chính", p.onAccent, p.accent)
+            check("$at nút xóa", p.onAlarm, p.alarm)
+            for (t in Palette.Tone.entries) p.tone(t).let { (b, i) -> check("$at huy hiệu $t", i, b, 7.0) }
+            // Kính trên hình nền tối vừa phải: chỗ sáng nhất mà chữ trắng còn phải đọc được
+            val g = Palette(app, onWall = true)
+            val wall = if (g.dark) 0xFFB8B8B8.toInt() else 0xFFE0E0E0.toInt()
+            check("$at kính", g.text, over(g.card, wall))
+            check("$at kính mờ", g.dim, over(g.card, wall))
+        }
+        assertTrue(bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    @Test @Config(qualifiers = "vi-w320dp-h568dp-hdpi") fun `máy nhỏ, chữ hệ thống lớn`() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        start()
+        shot("90-nho-man-hinh")
+        a.showOverlay(HomePanel(a, Palette(a))); settle(); shot("91-nho-nhan-giu")
+        a.closeOverlay(all().filterIsInstance<HomePanel>().last()); settle()
+        a.showOverlay(Welcome(a, Palette(a))); settle(); shot("92-nho-loi-chao")
+        a.closeOverlay(all().filterIsInstance<Welcome>().last()); settle()
+        a.openWeather(); settle(); shot("93-nho-thoi-tiet")
+        a.onBackPressedDispatcher.onBackPressed(); settle()
+        val w = a.root.width / 2f
+        val h = a.root.height.toFloat()
+        swipe(w, h * .45f, w, h * .1f)
+        shot("94-nho-danh-sach")
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v = s.get().window.decorView
+        shot("95-nho-cai-dat", v)
+        SettingsActivity.want = "history"
+        val s2 = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        settle()
+        val v2 = s2.get().window.decorView
+        shot("96-nho-lich-su", v2)
+        // Mọi thứ bấm được phải cao ít nhất 44dp
+        val low = all(v2).filter { it.isShown && it.isClickable && it.height in 1 until a.dp(44) }.map { it.javaClass.simpleName + it.height }.toList()
+        assertTrue("$low", low.isEmpty())
+        var x: View = all(v2).filterIsInstance<TextView>().first { it.text.toString() == "Xóa toàn bộ lịch sử" }
+        while (!x.isClickable) x = x.parent as View
+        x.performClick()
+        settle()
+        val d = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+        shot("97-hop-xoa", d.window!!.decorView)
+        s.pause().stop().destroy()
+        s2.pause().stop().destroy()
+    }
+
+    @Test fun `rê thanh chữ cái thì hiện chữ lớn, hàng mở gần đây nằm trong thẻ`() {
+        Prefs.set("drawerRecent", true)
+        start()
+        val w = a.root.width / 2f
+        val h = a.root.height.toFloat()
+        swipe(w, h * .45f, w, h * .1f)
+        shot("98-mo-gan-day")
+        assertTrue(all(find<Drawer>()).filterIsInstance<TextView>().any { it.text.toString() == "Mở gần đây" })
+        val bar = find<LetterBar>()
+        val (x, y) = mid(bar)
+        touch(0, x, y)
+        assertTrue(bar.held)
+        shot("99-re-chu-cai")
+        touch(1, x, y)
+        assertFalse(bar.held)
+        // Hàng trên cùng gần khuất hết thì thanh chữ sáng theo hàng kế
+        val list = all(find<Drawer>()).filterIsInstance<androidx.recyclerview.widget.RecyclerView>().first()
+        val row = (0 until list.childCount).map(list::getChildAt).first { it is LetterRow && it.bottom > a.dp(24) }
+        list.scrollBy(0, row.bottom - a.dp(10))
+        settle()
+        val shown = (0 until list.childCount).map(list::getChildAt).first { it is LetterRow && it.top > 0 }
+        val mark = all(shown).filterIsInstance<TextView>().first().text.toString()
+        assertTrue(mark, mark.isNotEmpty())
+        assertEquals(mark, bar.current)
+    }
+
+    @Test fun `lưới sáu cột, tên dài xuống dòng để phân biệt được`() {
+        Prefs.set("theme", "dark")
+        Prefs.set("drawerStyle", "grid")
+        Prefs.set("drawerCols", 6)
+        start()
+        val w = a.root.width / 2f
+        val h = a.root.height.toFloat()
+        swipe(w, h * .45f, w, h * .1f)
+        shot("100-luoi-6-cot")
+        val cells = all(find<Drawer>()).filterIsInstance<BubbleView>().filter { it.isShown }.toList()
+        val tall = cells.first { it.text == "Học tiếng Anh" }
+        val low = cells.first { it.text == "Zalo" } // cùng hàng thì cao bằng nhau, nên lấy hàng không có tên dài
+        assertTrue("${tall.height} ${low.height}", tall.height > low.height)
+    }
+
     @Test fun `mở ngăn ứng dụng không dựng lại danh sách khi chưa có gì đổi`() {
         start()
         val w = a.root.width / 2f

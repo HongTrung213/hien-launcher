@@ -41,14 +41,32 @@ class Palette(ctx: Context, onWall: Boolean = false) {
     val onAccent = if (dark) 0xFF101418.toInt() else Color.WHITE
     private val hue = hsl(accent)[0]
     private fun gray(s: Float, l: Float) = ColorUtils.HSLToColor(floatArrayOf(hue, s, l))
-    val ground = if (dark) gray(.15f, .07f) else gray(.34f, .965f)
-    val card = if (onWall) ColorUtils.setAlphaComponent(if (dark) gray(.30f, .12f) else -1, if (dark) 0x6B else 0x9E) else if (dark) gray(.14f, .125f) else Color.WHITE
-    val field = if (onWall) (if (dark) 0x2BFFFFFF else 0x14000000) else if (dark) gray(.13f, .185f) else gray(.30f, .915f)
+    /** Nền, thẻ và ô nhập là ba bậc sáng của cùng một sắc, nên phân lớp được mà không cần bóng đổ. */
+    val ground = if (dark) gray(.15f, .07f) else gray(.32f, .945f)
+    val card = if (onWall) ColorUtils.setAlphaComponent(if (dark) gray(.30f, .10f) else -1, if (dark) 0x8C else 0xB8) else if (dark) gray(.14f, .125f) else gray(.45f, .988f)
+    val field = if (onWall) (if (dark) 0x2BFFFFFF else 0x14000000) else if (dark) gray(.13f, .19f) else gray(.28f, .915f)
     val text = if (onWall && dark) -1 else if (dark) gray(.18f, .94f) else gray(.25f, .12f)
     val dim = if (onWall) (if (dark) 0xD9FFFFFF.toInt() else gray(.18f, .27f)) else if (dark) gray(.10f, .70f) else gray(.12f, .38f)
     val line = if (dark) gray(.12f, .22f) else gray(.20f, .87f)
-    val red = if (dark) 0xFFFFA8A3.toInt() else 0xFFC4303B.toInt()
-    val soft = ColorUtils.setAlphaComponent(accent, if (dark) 0x33 else 0x1F)
+    val red = if (dark) 0xFFFFA8A3.toInt() else 0xFFB62A35.toInt()
+    /** Màu nhấn pha loãng cho huy hiệu, nút phụ và mục đang chọn; chữ và hình bên trong dùng [onSoft]. */
+    val soft: Int
+    val onSoft: Int
+    /** Sắc của hành động không lấy lại được. */
+    val alarm = if (dark) 0xFFFFB4AE.toInt() else 0xFFB3261E.toInt()
+    val onAlarm = if (dark) 0xFF4A0B08.toInt() else Color.WHITE
+
+    init {
+        val (a, b) = pair(hue, hsl(accent)[1].coerceAtMost(.62f), dark)
+        soft = a
+        onSoft = b
+    }
+
+    /** Cặp nền và hình cho huy hiệu của một nhóm chức năng, để tìm theo màu nhanh hơn đọc chữ. */
+    fun tone(t: Tone): Pair<Int, Int> = if (t == Tone.MAIN) soft to onSoft else pair(t.hue, .55f, dark)
+
+    /** Nhóm chức năng: giao diện, bố cục, thông tin hằng ngày, giao tiếp, còn lại theo màu nhấn. */
+    enum class Tone(val hue: Float) { MAIN(0f), LOOK(265f), LAYOUT(212f), DAILY(168f), TALK(318f), CARE(38f), DANGER(4f) }
 
     class Accent(val name: String, val light: Int, val dark: Int)
 
@@ -57,12 +75,16 @@ class Palette(ctx: Context, onWall: Boolean = false) {
         const val AUTO = 6
         val ACCENTS = listOf(
             Accent("Lam", 0xFF1F5FBF.toInt(), 0xFF8DB8FF.toInt()),
-            Accent("Ngọc", 0xFF0A7568.toInt(), 0xFF6FD6C6.toInt()),
+            Accent("Ngọc", 0xFF0F766E.toInt(), 0xFF5EDACB.toInt()),
             Accent("Sen", 0xFFB83268.toInt(), 0xFFFF9FC0.toInt()),
             Accent("Gạch", 0xFFB0452A.toInt(), 0xFFFFA98F.toInt()),
             Accent("Nghệ", 0xFF8A6100.toInt(), 0xFFF2C14E.toInt()),
             Accent("Than", 0xFF3C4856.toInt(), 0xFFC4CFDB.toInt()),
         )
+
+        private fun pair(hue: Float, sat: Float, dark: Boolean) =
+            ColorUtils.HSLToColor(floatArrayOf(hue, sat * if (dark) .60f else 1f, if (dark) .24f else .885f)) to
+                ColorUtils.HSLToColor(floatArrayOf(hue, sat * if (dark) 1.1f else 1.2f, if (dark) .89f else .19f))
 
         private fun hsl(c: Int) = FloatArray(3).also { ColorUtils.colorToHSL(c, it) }
 
@@ -88,7 +110,7 @@ class Palette(ctx: Context, onWall: Boolean = false) {
 
         /** Từ màu chủ đạo của hình nền, giữ sắc và chỉnh độ sáng tới khi chữ đọc rõ. */
         fun seeded(seeds: List<Int>): Accent {
-            val best = seeds.map(::hsl).filter { it[1] > .15f && it[2] in .12f.. .92f }.maxByOrNull { it[1] * (1 - abs(it[2] - .5f)) } ?: hsl(ACCENTS[0].light)
+            val best = seeds.map(::hsl).filter { it[1] > .15f && it[2] in .12f.. .92f }.maxByOrNull { it[1] * (1 - abs(it[2] - .5f)) } ?: hsl(ACCENTS[1].light)
             fun until(s: Float, from: Float, by: Float, ok: (Int) -> Boolean): Int {
                 var l = from
                 var c = ColorUtils.HSLToColor(floatArrayOf(best[0], s, l))
@@ -152,6 +174,27 @@ const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 fun Context.dp(v: Number): Int = (v.toFloat() * resources.displayMetrics.density + .5f).toInt()
 fun View.dp(v: Number) = context.dp(v)
 
+/** Cỡ bo góc: tấm lớn, thẻ, khối bên trong thẻ, chi tiết nhỏ, viên thuốc. */
+object Corner {
+    const val SHEET = 28
+    const val CARD = 24
+    const val INNER = 16
+    const val SMALL = 12
+    const val PILL = 200
+    /** Góc giữa hai dòng liền nhau trong một nhóm. */
+    const val JOINT = 5
+}
+
+/** Nhịp chuyển động: vào chậm dần, ra nhanh hơn vào. Cỡ thời gian tắt hoạt ảnh của máy vẫn được tôn trọng. */
+object Motion {
+    const val PRESS = 90L
+    const val ENTER = 240L
+    const val EXIT = 150L
+}
+
+/** Phủ tối phía sau hộp và tấm trượt. */
+const val SCRIM = 0x73000000
+
 fun round(color: Int, radius: Float, stroke: Int = 0, width: Int = 0) = GradientDrawable().apply {
     setColor(color)
     cornerRadius = radius
@@ -161,6 +204,34 @@ fun round(color: Int, radius: Float, stroke: Int = 0, width: Int = 0) = Gradient
 /** Nền có hiệu ứng chạm, cắt theo hình bo góc. */
 fun Context.ripple(color: Int, radius: Float, dark: Boolean): Drawable =
     RippleDrawable(ColorStateList.valueOf(if (dark) 0x33FFFFFF else 0x1F000000), if (color == 0) null else round(color, radius), round(Color.WHITE, radius))
+
+/** Một dòng trong nhóm: dòng đầu và dòng cuối bo lớn, chỗ giáp nhau bo nhỏ, giữa các dòng là khe hẹp. */
+fun Context.groupShape(p: Palette, first: Boolean, last: Boolean, color: Int = p.card): Drawable {
+    val a = dp(if (first) Corner.CARD else Corner.JOINT).toFloat()
+    val b = dp(if (last) Corner.CARD else Corner.JOINT).toFloat()
+    fun shape(c: Int) = GradientDrawable().apply { setColor(c); cornerRadii = floatArrayOf(a, a, a, a, b, b, b, b) }
+    return RippleDrawable(ColorStateList.valueOf(if (p.dark) 0x33FFFFFF else 0x1F000000), shape(color), shape(Color.WHITE))
+}
+
+/** Lún nhẹ khi chạm; chỉ co giãn nên không xô các thứ bên cạnh. */
+@android.annotation.SuppressLint("ClickableViewAccessibility")
+fun <T : View> T.springy(by: Float = .96f) = apply {
+    stateListAnimator = android.animation.StateListAnimator().apply {
+        fun to(v: Float, ms: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(this@springy,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, v), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, v)).setDuration(ms)
+        addState(intArrayOf(android.R.attr.state_pressed), to(by, Motion.PRESS))
+        addState(intArrayOf(), to(1f, Motion.EXIT))
+    }
+}
+
+/** Biểu tượng trong ô vuông bo góc, cùng dáng với biểu tượng ứng dụng. */
+fun Context.badge(res: Int, p: Palette, tone: Palette.Tone = Palette.Tone.MAIN, size: Int = 40) = p.tone(tone).let { (back, ink) ->
+    icon(res, ink).apply {
+        background = round(back, dp(size * .3f).toFloat())
+        val m = dp(size * .24f)
+        setPadding(m, m, m, m)
+    }
+}
 
 fun Context.label(s: CharSequence, sp: Number, color: Int, face: Typeface = Font.regular(this), lines: Int = 1) = TextView(this).apply {
     text = s
@@ -188,28 +259,38 @@ fun lp(w: Int, h: Int, weight: Float = 0f, l: Int = 0, t: Int = 0, r: Int = 0, b
 
 /** Nút viên thuốc: nền màu nhấn khi [strong]. */
 fun Context.pill(s: String, p: Palette, strong: Boolean = false, click: () -> Unit) =
-    label(s, 14, if (strong) p.onAccent else p.accent, Font.medium(this)).apply {
+    label(s, 14, if (strong) p.onAccent else p.onSoft, Font.bold(this)).apply {
         gravity = Gravity.CENTER
-        minHeight = dp(44)
-        setPadding(dp(18), 0, dp(18), 0)
-        background = ripple(if (strong) p.accent else p.soft, dp(22).toFloat(), p.dark)
+        minHeight = dp(48)
+        setPadding(dp(20), 0, dp(20), 0)
+        background = ripple(if (strong) p.accent else p.soft, dp(Corner.PILL).toFloat(), p.dark)
         setOnClickListener { click() }
+        springy()
     }
 
+/** Nút chỉ có chữ, cho lựa chọn phụ đứng cạnh một [pill]. */
+fun Context.quiet(s: String, p: Palette, click: () -> Unit) = pill(s, p, false, click).apply {
+    background = ripple(0, dp(Corner.PILL).toFloat(), p.dark)
+    setTextColor(p.accent)
+}
+
 fun Context.iconButton(res: Int, tint: Int, desc: String, dark: Boolean, click: () -> Unit) = icon(res, tint, desc).apply {
-    background = ripple(0, dp(24).toFloat(), dark)
+    background = ripple(0, dp(Corner.PILL).toFloat(), dark)
     setPadding(dp(12), dp(12), dp(12), dp(12))
     setOnClickListener { click() }
+    springy(.9f)
 }
 
 fun Context.toggle(on: Boolean, p: Palette) = View(this).apply {
     fun knob(o: Boolean): Drawable {
-        val track = round(if (o) p.accent else p.field, dp(14).toFloat(), if (o) p.accent else p.dim, dp(1.5))
-        val dot = round(if (o) p.onAccent else p.dim, dp(9).toFloat())
+        val track = round(if (o) p.accent else p.field, dp(Corner.PILL).toFloat(), if (o) p.accent else p.dim, dp(2))
+        val dot = round(if (o) p.onAccent else p.dim, dp(Corner.PILL).toFloat())
+        val size = dp(if (o) 22 else 16)
+        val gap = dp(if (o) 4 else 7)
         return android.graphics.drawable.LayerDrawable(arrayOf(track, dot)).apply {
-            setLayerSize(1, dp(18), dp(18))
+            setLayerSize(1, size, size)
             setLayerGravity(1, Gravity.CENTER_VERTICAL or if (o) Gravity.END else Gravity.START)
-            setLayerInset(1, dp(5), 0, dp(5), 0)
+            setLayerInset(1, gap, 0, gap, 0)
         }
     }
     background = StateListDrawable().apply {

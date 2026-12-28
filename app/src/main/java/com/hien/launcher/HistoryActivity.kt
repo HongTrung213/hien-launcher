@@ -60,7 +60,7 @@ class HistoryActivity : ComponentActivity() {
         val col = column { isFocusableInTouchMode = true } // để ô tìm không tự nhận con trỏ
         col.addView(row {
             addView(iconButton(R.drawable.ic_back, p.text, "Quay lại", p.dark) { finish() }, lp(dp(48), dp(48)))
-            addView(label("Lịch sử thông báo", 20, p.text, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
+            addView(label("Lịch sử thông báo", 22, p.text, Font.bold(context)).also { ViewCompat.setAccessibilityHeading(it, true) }, lp(0, WRAP, 1f, l = dp(4)))
             addView(iconButton(R.drawable.ic_settings, p.text, "Cài đặt lịch sử thông báo", p.dark) {
                 SettingsActivity.want = "history"
                 open(Intent(context, SettingsActivity::class.java))
@@ -82,11 +82,11 @@ class HistoryActivity : ComponentActivity() {
             onText { clear.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE; fresh() }
         }
         col.addView(row {
-            background = round(p.field, dp(26).toFloat())
-            addView(icon(R.drawable.ic_search, p.dim), lp(dp(22), dp(22), l = dp(16), r = dp(12)))
+            background = round(p.card, dp(Corner.PILL).toFloat())
+            addView(icon(R.drawable.ic_search, p.accent), lp(dp(24), dp(24), l = dp(18), r = dp(14)))
             addView(field, lp(0, MATCH, 1f))
             addView(clear, lp(dp(48), dp(48)))
-        }, lp(MATCH, dp(52), l = dp(16), t = dp(4), r = dp(16)))
+        }, lp(MATCH, dp(56), l = dp(16), t = dp(4), r = dp(16)))
 
         chips = row { setPadding(dp(16), 0, dp(16), 0) }
         strip = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
@@ -112,6 +112,8 @@ class HistoryActivity : ComponentActivity() {
             val i = w.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val ime = w.getInsets(WindowInsetsCompat.Type.ime())
             v.setPadding(i.left, i.top, i.right, 0)
+            @Suppress("DEPRECATION") // máy dùng ba nút điều hướng: nút phải nằm trên nền chứ không lẫn vào chữ đang cuộn
+            window.navigationBarColor = if (i.bottom > dp(30)) androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xF2) else 0
             list.setPadding(0, 0, 0, maxOf(i.bottom, ime.bottom) + dp(16))
             w
         }
@@ -184,9 +186,9 @@ class HistoryActivity : ComponentActivity() {
         list.visibility = if (none) View.GONE else View.VISIBLE
         if (!none) return
         fun say(title: String, note: String, button: String? = null, click: () -> Unit = {}) {
-            empty.addView(icon(R.drawable.ic_history, p.accent), lp(dp(40), dp(40)))
-            empty.addView(label(title, 18, p.text, Font.bold(this), 2).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP, t = dp(16)))
-            empty.addView(label(note, 15, p.dim, lines = 6).apply { gravity = Gravity.CENTER; setLineSpacing(dp(3).toFloat(), 1f) }, lp(MATCH, WRAP, t = dp(8), b = dp(20)))
+            empty.addView(badge(R.drawable.ic_history, p, Palette.Tone.TALK, 72), lp(dp(72), dp(72)))
+            empty.addView(label(title, 22, p.text, Font.bold(this), 2).apply { gravity = Gravity.CENTER }, lp(MATCH, WRAP, t = dp(16)))
+            empty.addView(label(note, 16, p.dim, lines = 6).apply { gravity = Gravity.CENTER; setLineSpacing(dp(3).toFloat(), 1f) }, lp(MATCH, WRAP, t = dp(8), b = dp(20)))
             if (button != null) empty.addView(pill(button, p, true, click), lp(WRAP, dp(48)))
         }
         when {
@@ -202,9 +204,9 @@ class HistoryActivity : ComponentActivity() {
         chips.removeAllViews()
         strip.visibility = if (all.isEmpty()) View.GONE else View.VISIBLE
         fun chip(name: String, on: Boolean, key: String?, click: () -> Unit) = chips.addView(row {
-            minimumHeight = dp(44)
+            minimumHeight = dp(48)
             setPadding(dp(if (key == null) 16 else 10), 0, dp(16), 0)
-            background = ripple(if (on) p.accent else p.card, dp(22).toFloat(), p.dark)
+            background = ripple(if (on) p.accent else p.card, dp(Corner.PILL).toFloat(), p.dark)
             if (key != null) {
                 val img = ImageView(context)
                 IconCache.load(key) { img.setImageBitmap(it) }
@@ -213,7 +215,7 @@ class HistoryActivity : ComponentActivity() {
             addView(label(name, 14, if (on) p.onAccent else p.text, Font.medium(context)))
             ViewCompat.setStateDescription(this, if (on) "Đang chọn" else null)
             setOnClickListener { click() }
-        }, lp(WRAP, dp(44), r = dp(8)))
+        }, lp(WRAP, dp(48), r = dp(8)))
         chip("Tất cả", pkg == null, null) { pkg = null; fresh() }
         for (s in all.take(30)) chip("${Bubbles.label(s.pkg)}  ${s.count}", pkg == s.pkg, Apps.all.find { it.pkg == s.pkg }?.key) { pkg = if (pkg == s.pkg) null else s.pkg; fresh() }
     }
@@ -230,7 +232,7 @@ class HistoryActivity : ComponentActivity() {
                 }
                 1 -> { pkg = e.pkg; fresh() }
                 2 -> { drop(e); Past.delete(e) }
-                3 -> confirm("Xóa hết thông báo của $name?", "Các thông báo đã lưu của ứng dụng này sẽ mất hẳn.", "Xóa hết") { stale = true; pkg = null; Past.deleteApp(e.pkg) }
+                3 -> confirm("Xóa hết thông báo của $name?", "Các thông báo đã lưu của ứng dụng này sẽ mất hẳn.", "Xóa hết", danger = true) { stale = true; pkg = null; Past.deleteApp(e.pkg) }
                 4 -> { Prefs.set("historyOff", Prefs.historyOff + e.pkg); toast(this, "Từ giờ không lưu $name. Bật lại trong cài đặt lịch sử") }
             }
         }
@@ -250,15 +252,17 @@ class HistoryActivity : ComponentActivity() {
         override fun getItemCount() = rows.size
         override fun getItemViewType(i: Int) = if (rows[i] is String) 0 else 1
         override fun onCreateViewHolder(g: ViewGroup, t: Int): RecyclerView.ViewHolder {
-            val v = if (t == 0) label("", 15, p.accent, Font.bold(this@HistoryActivity)).apply {
-                setPadding(dp(20), dp(18), dp(20), dp(8))
+            val v = if (t == 0) label("", 16, p.accent, Font.bold(this@HistoryActivity)).apply {
+                setPadding(dp(20), dp(20), dp(20), dp(10))
                 ViewCompat.setAccessibilityHeading(this, true)
             } else Line()
-            v.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+            v.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { if (t == 1) setMargins(dp(16), 0, dp(16), dp(3)) }
             return object : RecyclerView.ViewHolder(v) {}
         }
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, i: Int) = when (val r = rows[i]) {
-            is Past.Entry -> (h.itemView as Line).bind(r)
+            is Past.Entry -> (h.itemView as Line).apply {
+                background = groupShape(p, rows.getOrNull(i - 1) !is Past.Entry, rows.getOrNull(i + 1) !is Past.Entry)
+            }.bind(r)
             else -> (h.itemView as TextView).text = r as String
         }
     }
@@ -266,14 +270,13 @@ class HistoryActivity : ComponentActivity() {
     @SuppressLint("ViewConstructor")
     private inner class Line : LinearLayout(this) {
         private val img = ImageView(context)
-        private val app = context.label("", 13, p.dim)
-        private val time = context.label("", 13, p.dim)
+        private val app = context.label("", 12, p.dim, Font.medium(context))
+        private val time = context.label("", 12, p.dim).apply { fontFeatureSettings = "tnum" }
         private val title = context.label("", 16, p.text, Font.medium(context))
         private val text = context.label("", 14, p.text, lines = 3).apply { setLineSpacing(dp(2).toFloat(), 1f) }
 
         init {
-            setPadding(dp(20), dp(10), dp(20), dp(10))
-            background = context.ripple(0, 0f, p.dark)
+            setPadding(dp(14), dp(14), dp(16), dp(14))
             addView(img, lp(dp(40), dp(40), t = dp(2), r = dp(14)))
             addView(context.column {
                 addView(context.row {

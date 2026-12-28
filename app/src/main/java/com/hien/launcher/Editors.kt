@@ -40,19 +40,19 @@ class PageEditor(host: LauncherActivity, private val p: Palette) : Overlay(host,
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val tall = (host.root.height / (host.root.width.coerceAtLeast(1) / 3f) * dp(38)).toInt().coerceIn(dp(130), dp(210))
             val v = if (type == 1) FrameLayout(host).apply {
-                background = host.ripple(0x26FFFFFF, dp(20).toFloat(), true)
+                background = host.ripple(0x26FFFFFF, dp(Corner.CARD).toFloat(), true)
                 addView(host.icon(R.drawable.ic_add, -1), LayoutParams(dp(36), dp(36), Gravity.CENTER))
                 contentDescription = "Thêm trang"
             } else host.column {
-                background = host.ripple(0x26FFFFFF, dp(20).toFloat(), true)
+                background = host.ripple(0x26FFFFFF, dp(Corner.CARD).toFloat(), true)
                 addView(ImageView(host).apply { scaleType = ImageView.ScaleType.FIT_CENTER; setPadding(dp(6), dp(8), dp(6), 0) }, lp(MATCH, 0, 1f))
                 addView(host.row {
-                    addView(host.iconButton(R.drawable.ic_star, -1, "Đặt làm trang chính", true) {}, lp(0, dp(44), 1f))
+                    addView(host.iconButton(R.drawable.ic_star, -1, "Đặt làm trang chính", true) {}, lp(0, dp(48), 1f))
                     addView(host.label("", 14, -1, Font.bold(host)).apply { gravity = Gravity.CENTER }, lp(WRAP, WRAP))
-                    addView(host.iconButton(R.drawable.ic_delete, -1, "Xóa trang", true) {}, lp(0, dp(44), 1f))
+                    addView(host.iconButton(R.drawable.ic_delete, -1, "Xóa trang", true) {}, lp(0, dp(48), 1f))
                 }, lp(MATCH, WRAP))
             }
-            v.layoutParams = RecyclerView.LayoutParams(MATCH, tall + dp(44)).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) }
+            v.layoutParams = RecyclerView.LayoutParams(MATCH, tall + dp(48)).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) }
             return Holder(v)
         }
 
@@ -66,7 +66,7 @@ class PageEditor(host: LauncherActivity, private val p: Palette) : Overlay(host,
             val bar = col.getChildAt(1) as LinearLayout
             val star = bar.getChildAt(0) as ImageView
             val on = g === home
-            star.imageTintList = tint(if (on) 0xFFFFC857.toInt() else 0x80FFFFFF.toInt())
+            star.imageTintList = tint(if (on) 0xFFFFC857.toInt() else 0x99FFFFFF.toInt())
             star.contentDescription = if (on) "Trang ${i + 1} đang là trang chính" else "Đặt trang ${i + 1} làm trang chính"
             star.setOnClickListener {
                 home = g
@@ -85,8 +85,8 @@ class PageEditor(host: LauncherActivity, private val p: Palette) : Overlay(host,
             isClickable = true
             setPadding(dp(12), host.insetTop + dp(12), dp(12), 0)
             addView(host.row {
-                addView(host.label("Quản lý trang", 21, -1, Font.bold(host)), lp(0, WRAP, 1f, l = dp(8)))
-                addView(host.pill("Xong", p, true) { close() }, lp(WRAP, dp(44)))
+                addView(host.label("Quản lý trang", 22, -1, Font.bold(host)), lp(0, WRAP, 1f, l = dp(8)))
+                addView(host.pill("Xong", p, true) { close() }, lp(WRAP, dp(48)))
             }, lp(MATCH, WRAP))
             addView(host.label("Chạm để tới trang. Nhấn giữ rồi kéo để đổi thứ tự.", 14, 0xCCFFFFFF.toInt(), lines = 2), lp(MATCH, WRAP, l = dp(8), t = dp(6), b = dp(10)))
             addView(list, lp(MATCH, 0, 1f))
@@ -132,7 +132,7 @@ class PageEditor(host: LauncherActivity, private val p: Palette) : Overlay(host,
         when {
             pages.size == 1 -> toast(host, "Phải còn ít nhất một trang")
             g.empty -> now()
-            else -> host.confirm("Xóa trang này?", "Biểu tượng và tiện ích trên trang sẽ bị bỏ khỏi màn hình. Ứng dụng vẫn còn trong máy.", "Xóa") { now() }
+            else -> host.confirm("Xóa trang này?", "Biểu tượng và tiện ích trên trang sẽ bị bỏ khỏi màn hình. Ứng dụng vẫn còn trong máy.", "Xóa", danger = true) { now() }
         }
     }
 
@@ -141,7 +141,7 @@ class PageEditor(host: LauncherActivity, private val p: Palette) : Overlay(host,
 
 /** Đổi biểu tượng và tên của một ứng dụng, lối tắt hoặc thư mục. */
 @SuppressLint("ViewConstructor")
-class IconEditor(host: LauncherActivity, private val p: Palette, private val item: Item) : Overlay(host, 0x80000000.toInt()) {
+class IconEditor(host: LauncherActivity, private val p: Palette, private val item: Item) : Overlay(host, SCRIM) {
     override val overKeyboard get() = true
     private val preview = ImageView(host)
     private val name = EditText(host)
@@ -151,10 +151,10 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
 
     init {
         val card = host.column {
-            background = round(p.card, dp(28).toFloat())
+            background = round(p.card, dp(Corner.SHEET).toFloat())
             setPadding(dp(20), dp(22), dp(20), dp(14))
             isClickable = true
-            addView(host.label("Đổi biểu tượng và tên", 20, p.text, Font.bold(host)))
+            addView(host.label("Đổi biểu tượng và tên", 22, p.text, Font.bold(host)))
             addView(host.row {
                 addView(preview, lp(dp(68), dp(68), r = dp(16)))
                 addView(name, lp(0, dp(52), 1f))
@@ -167,7 +167,7 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
             setHintTextColor(p.dim)
             textSize = 16f
             typeface = Font.regular(host)
-            background = round(p.field, dp(14).toFloat())
+            background = round(p.field, dp(Corner.INNER).toFloat())
             setPadding(dp(14), 0, dp(14), 0)
             setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -175,11 +175,11 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
             filters = arrayOf(android.text.InputFilter.LengthFilter(40))
         }
         fun line(icon: Int, text: String, run: () -> Unit) = card.addView(host.row {
-            minimumHeight = dp(50)
-            setPadding(dp(10), 0, dp(10), 0)
-            background = host.ripple(0, dp(14).toFloat(), p.dark)
-            addView(host.icon(icon, p.accent), lp(dp(24), dp(24), r = dp(14)))
-            addView(host.label(text, 15, p.text), lp(0, WRAP, 1f))
+            minimumHeight = dp(56)
+            setPadding(dp(4), 0, dp(10), 0)
+            background = host.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
+            addView(host.badge(icon, p), lp(dp(40), dp(40), r = dp(14)))
+            addView(host.label(text, 16, p.text), lp(0, WRAP, 1f))
             setOnClickListener { run() }
         }, lp(MATCH, WRAP))
         line(R.drawable.ic_image, "Chọn ảnh trong máy") { host.pickPhoto(this) }
@@ -195,8 +195,8 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
         }
         card.addView(host.row {
             gravity = Gravity.END
-            addView(host.pill("Hủy", p) { close() }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(WRAP, dp(44)))
-            addView(host.pill("Lưu", p, true) { save() }, lp(WRAP, dp(44), l = dp(6)))
+            addView(host.quiet("Hủy", p) { close() }, lp(WRAP, dp(48)))
+            addView(host.pill("Lưu", p, true) { save() }, lp(WRAP, dp(48), l = dp(8)))
         }, lp(MATCH, WRAP, t = dp(10)))
         addView(ScrollView(host).apply { addView(card) }, LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(20), 0, dp(20), 0) })
         val id = IconCache.idOf(item)
@@ -260,7 +260,7 @@ class IconEditor(host: LauncherActivity, private val p: Palette, private val ite
 
 /** Lưới chọn hình, có ô tìm. Hình chỉ được vẽ khi cuộn tới, vì gói lớn có hàng nghìn hình. */
 @SuppressLint("ViewConstructor", "NotifyDataSetChanged")
-class IconGrid(host: LauncherActivity, private val p: Palette, title: String, load: () -> List<Choice>, private val pick: (Bitmap) -> Unit) : Overlay(host, 0x66000000) {
+class IconGrid(host: LauncherActivity, private val p: Palette, title: String, load: () -> List<Choice>, private val pick: (Bitmap) -> Unit) : Overlay(host, SCRIM) {
     class Choice(val name: String, val make: () -> Bitmap?) { val plain = VietText.plain(name) }
 
     override val overKeyboard get() = true
@@ -268,18 +268,18 @@ class IconGrid(host: LauncherActivity, private val p: Palette, title: String, lo
     private var shown: List<Choice> = emptyList()
     private val thumbs = android.util.LruCache<Choice, Bitmap>(150)
     private val list = RecyclerView(host)
-    private val state = host.label("Đang đọc…", 15, p.dim, lines = 2)
+    private val state = host.label("Đang đọc…", 16, p.dim, lines = 2)
     private val field = EditText(host)
 
     init {
         val sheet = host.column {
-            background = round(p.ground, dp(28).toFloat())
+            background = round(p.ground, dp(Corner.SHEET).toFloat())
             isClickable = true
             addView(host.row {
-                addView(host.label(title, 18, p.text, Font.bold(host)), lp(0, WRAP, 1f))
-                addView(host.iconButton(R.drawable.ic_close, p.dim, "Đóng", p.dark) { close() }, lp(dp(48), dp(48)))
+                addView(host.label(title, 22, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_close, p.text, "Đóng", p.dark) { close() }, lp(dp(48), dp(48)))
             }, lp(MATCH, WRAP, l = dp(20), t = dp(10), r = dp(8)))
-            addView(field, lp(MATCH, dp(48), l = dp(16), r = dp(16), b = dp(8)))
+            addView(field, lp(MATCH, dp(56), l = dp(16), r = dp(16), b = dp(8)))
             addView(state, lp(MATCH, WRAP, l = dp(20), t = dp(6), r = dp(20)))
             addView(list, lp(MATCH, 0, 1f))
         }
@@ -287,10 +287,10 @@ class IconGrid(host: LauncherActivity, private val p: Palette, title: String, lo
             hint = "Tìm biểu tượng"
             setTextColor(p.text)
             setHintTextColor(p.dim)
-            textSize = 15f
+            textSize = 16f
             typeface = Font.regular(host)
             setSingleLine()
-            background = round(p.card, dp(24).toFloat())
+            background = round(p.card, dp(Corner.PILL).toFloat())
             setPadding(dp(18), 0, dp(18), 0)
             imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             addTextChangedListener(object : android.text.TextWatcher {
@@ -327,7 +327,7 @@ class IconGrid(host: LauncherActivity, private val p: Palette, title: String, lo
         override fun getItemCount() = shown.size
         override fun onCreateViewHolder(g: ViewGroup, t: Int) = Holder(ImageView(host).apply {
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = host.ripple(0, dp(16).toFloat(), p.dark)
+            background = host.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = RecyclerView.LayoutParams(MATCH, dp(68))
         })

@@ -40,7 +40,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     private val list = RecyclerView(host)
     private val field = EditText(host)
     private val clear = host.iconButton(R.drawable.ic_close, p.dim, "Xóa chữ đang tìm", p.dark) { field.setText("") }
-    private val letters = LetterBar(host, p) { jump(it) }
+    private val letters = LetterBar(host, p) { jump(it) }.apply { onHold = { this@Drawer.invalidate() } }
     private val adapter = Adapter()
     private val cols = Prefs.drawerCols
     private val style = Prefs.drawerStyle
@@ -76,15 +76,16 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
         visibility = INVISIBLE
 
         val bar = host.row {
-            background = round(p.field, dp(26).toFloat())
-            setPadding(dp(16), 0, dp(4), 0)
-            addView(host.icon(R.drawable.ic_search, p.dim), lp(dp(22), dp(22), r = dp(12)))
+            background = round(p.card, dp(Corner.PILL).toFloat())
+            setPadding(dp(18), 0, dp(4), 0)
+            addView(host.icon(R.drawable.ic_search, p.accent), lp(dp(24), dp(24), r = dp(14)))
             addView(field, lp(0, MATCH, 1f))
             addView(clear, lp(dp(48), dp(48)))
         }
         field.apply {
             background = null
             hint = "Tìm ứng dụng hoặc người"
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setHintTextColor(p.dim)
             setTextColor(p.text)
             textSize = 16f
@@ -95,7 +96,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             setOnEditorActionListener { _, _, _ -> runFirst(); true }
             onText { refresh() }
         }
-        addView(bar, lp(MATCH, dp(52), l = dp(16), t = dp(12), r = dp(16), b = dp(8)))
+        addView(bar, lp(MATCH, dp(56), l = dp(16), t = dp(12), r = dp(16), b = dp(4)))
 
         list.layoutManager = GridLayoutManager(host, cols).apply {
             spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
@@ -127,7 +128,23 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     /** Phủ nhẹ dưới thanh điều hướng, để dòng cuối không lẫn vào các nút. */
     override fun dispatchDraw(c: android.graphics.Canvas) {
         super.dispatchDraw(c)
+        if (letters.held) big(c)
         if (bottomBar > dp(30)) c.drawRect(0f, (height - bottomBar).toFloat(), width.toFloat(), height.toFloat(), veil)
+    }
+
+    private val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
+
+    /** Chữ đang rê tới, vẽ lớn ở giữa vì ngón tay che mất thanh chữ. */
+    private fun big(c: android.graphics.Canvas) {
+        val x = width / 2f
+        val y = apps.top + apps.height * .4f
+        val r = dp(48).toFloat()
+        ink.color = p.accent
+        c.drawRoundRect(x - r, y - r, x + r, y + r, dp(Corner.SHEET).toFloat(), dp(Corner.SHEET).toFloat(), ink)
+        ink.color = p.onAccent
+        ink.typeface = Font.bold(context)
+        ink.textSize = dp(48).toFloat()
+        c.drawText(letters.current, x, y - (ink.ascent() + ink.descent()) / 2, ink)
     }
 
     fun insets(top: Int, bottom: Int) {
@@ -156,7 +173,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             if (r.isNotEmpty()) {
                 rows += Row.Head("Mở gần đây")
                 if (style == "abc") rows += Row.Group("", r) else r.mapTo(rows) { Row.App(it, true) }
-                rows += Row.Line
+                if (style != "abc") rows += Row.Line else rows += Row.Head("Tất cả ứng dụng")
             }
             if (style == "abc") for ((l, same) in Apps.visible().groupBy { it.letter }) {
                 starts[l] = rows.size
@@ -224,7 +241,9 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
     }
 
     private fun markLetter() {
-        val first = (list.layoutManager as GridLayoutManager).findFirstVisibleItemPosition()
+        // Hàng chỉ còn ló một mẩu ở mép trên thì không tính, người dùng đang nhìn hàng ngay dưới nó
+        val top = (0 until list.childCount).map(list::getChildAt).firstOrNull { it.bottom > dp(24) } ?: return
+        val first = list.getChildAdapterPosition(top)
         if (first < 0) return
         letters.current = starts.entries.lastOrNull { it.value <= first }?.key ?: ""
     }
@@ -235,8 +254,8 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val v: View = when {
-                type == 0 -> host.label("", 13, p.dim, Font.bold(host)).apply {
-                    setPadding(dp(12), dp(14), dp(12), dp(6))
+                type == 0 -> host.label("", 14, p.dim, Font.bold(host)).apply {
+                    setPadding(dp(8), dp(16), dp(12), dp(8))
                     layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
                     androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
                 }
@@ -247,11 +266,11 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 type == 4 -> AppRow(host, p, style == "list" && abc)
                 type == 6 -> PersonRow()
                 type == 7 -> LetterRow(host, p, room)
-                type == 1 -> gridCell(host, p, room).apply { layoutParams = RecyclerView.LayoutParams(MATCH, gridHeight(host, room)) }
+                type == 1 -> gridCell(host, p, room).apply { layoutParams = RecyclerView.LayoutParams(MATCH, tallHeight(1)) }
                 else -> host.row {
                     setPadding(dp(12), dp(6), dp(12), dp(6))
-                    background = host.ripple(0, dp(16).toFloat(), p.dark)
-                    addView(host.icon(R.drawable.ic_apps, p.accent), lp(dp(42), dp(42), r = dp(14)))
+                    background = host.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
+                    addView(host.badge(R.drawable.ic_apps, p), lp(dp(40), dp(40), r = dp(16)))
                     addView(host.label("", 16, p.text), lp(0, WRAP, 1f))
                     minimumHeight = dp(56)
                     layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
@@ -265,12 +284,16 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
             when (val r = rows[i]) {
                 is Row.Head -> (v as android.widget.TextView).text = r.text
                 is Row.App -> {
-                    val grip = if (v is AppRow) v.apply { bind(r.app, r.mark) }.icon else v.also { (it as BubbleView).bind(r.app) }
+                    val grip = if (v is AppRow) v.apply { bind(r.app, r.mark) }.icon else (v as BubbleView).apply {
+                        bind(r.app)
+                        val tall = fitGrid(room, r.app.label)
+                        if (layoutParams.height != tall) layoutParams = layoutParams.apply { height = tall }
+                    }
                     v.setOnClickListener { Apps.launch(grip, r.app.key) }
                     v.setOnLongClickListener { host.lift(grip, Item(Type.APP, r.app.key, r.app.label), Source.DRAWER); true }
                 }
                 is Row.Line -> {}
-                is Row.Group -> (v as LetterRow).bind(r.mark, r.apps) { c, a ->
+                is Row.Group -> (v as LetterRow).apply { lifted(r.mark.isEmpty() && i == 1 && shownRecent.orEmpty().isNotEmpty()) }.bind(r.mark, r.apps) { c, a ->
                     c.setOnClickListener { Apps.launch(c, a.key) }
                     c.setOnLongClickListener { host.lift(c, Item(Type.APP, a.key, a.label), Source.DRAWER); true }
                 }
@@ -278,8 +301,7 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
                 is Row.Action -> {
                     val g = v as ViewGroup
                     val img = g.getChildAt(0) as android.widget.ImageView
-                    img.imageTintList = tint(p.accent)
-                    img.setImageResource(r.icon)
+                                        img.setImageResource(r.icon)
                     (g.getChildAt(1) as android.widget.TextView).text = r.text
                     v.setOnClickListener { r.run() }
                 }
@@ -289,18 +311,18 @@ class Drawer(private val host: LauncherActivity, private val p: Palette) : Linea
 
     /** Một người trong danh bạ: chạm để gọi, nút bên phải để nhắn tin. */
     private inner class PersonRow : LinearLayout(host) {
-        private val face = host.label("", 17, p.accent, Font.bold(host)).apply {
+        private val face = host.label("", 18, p.onSoft, Font.bold(host)).apply {
             gravity = Gravity.CENTER
-            background = round(p.soft, dp(21).toFloat())
+            background = round(p.soft, dp(Corner.PILL).toFloat())
         }
         private val name = host.label("", 16, p.text)
-        private val number = host.label("", 13, p.dim)
+        private val number = host.label("", 14, p.dim)
         private var who: Finder.Person? = null
 
         init {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(4), 0)
-            background = host.ripple(0, dp(18).toFloat(), p.dark)
+            background = host.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
             layoutParams = RecyclerView.LayoutParams(MATCH, dp(60))
             addView(face, lp(dp(42), dp(42), r = dp(14)))
             addView(host.column {
@@ -436,21 +458,26 @@ class LetterBar(ctx: Context, private val p: Palette, private val pick: (String)
         set(v) { if (field != v) { field = v; invalidate() } }
     private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER }
 
+    /** Ngón tay còn đặt trên thanh. */
+    var held = false
+        private set(v) { if (field != v) { field = v; onHold() } }
+    var onHold: () -> Unit = {}
+
     init { contentDescription = "Nhảy theo chữ cái" }
 
-    private val step get() = minOf((height - paddingTop - paddingBottom) / letters.size.coerceAtLeast(1).toFloat(), dp(26).toFloat())
+    private val step get() = minOf((height - paddingTop - paddingBottom) / letters.size.coerceAtLeast(1).toFloat(), dp(28).toFloat())
     private val top0 get() = paddingTop + (height - paddingTop - paddingBottom - step * letters.size) / 2
 
     override fun onDraw(c: android.graphics.Canvas) {
         val s = step
-        paint.textSize = minOf(s * .72f, resources.displayMetrics.density * 12)
+        paint.textSize = minOf(s * .72f, resources.displayMetrics.density * 13)
         val x = (width - paddingRight) / 2f
         letters.forEachIndexed { i, l ->
             val y = top0 + s * i + s / 2
             val on = l == current
             if (on) {
                 paint.color = p.accent
-                c.drawCircle(x, y, minOf(s / 2, dp(10).toFloat()), paint)
+                c.drawCircle(x, y, minOf(s / 2, dp(11).toFloat()), paint)
             }
             paint.color = if (on) p.onAccent else p.dim
             paint.typeface = if (on) Font.bold(context) else Font.medium(context)
@@ -460,6 +487,7 @@ class LetterBar(ctx: Context, private val p: Palette, private val pick: (String)
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) parent.requestDisallowInterceptTouchEvent(true)
+        held = letters.isNotEmpty() && e.actionMasked != MotionEvent.ACTION_UP && e.actionMasked != MotionEvent.ACTION_CANCEL
         if (e.actionMasked == MotionEvent.ACTION_UP) performClick()
         if (letters.isEmpty() || e.actionMasked == MotionEvent.ACTION_UP) return true
         val l = letters[((e.y - top0) / step).toInt().coerceIn(0, letters.lastIndex)]
@@ -467,6 +495,7 @@ class LetterBar(ctx: Context, private val p: Palette, private val pick: (String)
             if (l != current) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             current = l
             pick(l)
+            onHold()
         }
         return true
     }

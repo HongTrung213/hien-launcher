@@ -40,7 +40,7 @@ open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLa
     fun leave() {
         closing = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        animate().alpha(0f).setDuration(110).withLayer().withEndAction { detach() }.start()
+        animate().alpha(0f).setDuration(Motion.EXIT).withLayer().withEndAction { detach() }.start()
     }
 
     override fun dispatchTouchEvent(e: MotionEvent) = !closing && super.dispatchTouchEvent(e)
@@ -55,24 +55,24 @@ open class Overlay(protected val host: LauncherActivity, dim: Int = 0) : FrameLa
 /** Vào nhanh rồi chậm dần, dùng cho mọi thẻ hiện lên. */
 val EASE = android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f)
 
-class MenuAction(val text: String, val icon: Int, val run: () -> Unit)
+class MenuAction(val text: String, val icon: Int, val danger: Boolean = false, val run: () -> Unit)
 
 /** Menu khi nhấn giữ: lối tắt của ứng dụng ở trên, thao tác của launcher ở dưới. */
 @SuppressLint("ViewConstructor")
 class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcuts: List<Item>, actions: List<MenuAction>, launch: (Item) -> Unit) : Overlay(host) {
     init {
         val card = host.column {
-            background = round(p.card, dp(20).toFloat())
+            background = round(p.card, dp(Corner.CARD).toFloat())
             elevation = dp(8).toFloat()
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             isClickable = true
         }
-        fun line(text: String, img: ImageView, click: () -> Unit) = host.row {
+        fun line(text: String, img: ImageView, ink: Int = p.text, click: () -> Unit) = host.row {
             minimumHeight = dp(48)
             setPadding(dp(12), 0, dp(16), 0)
-            background = host.ripple(0, dp(14).toFloat(), p.dark)
+            background = host.ripple(0, dp(Corner.INNER).toFloat(), p.dark)
             addView(img, lp(dp(24), dp(24), r = dp(14)))
-            addView(host.label(text, 15, p.text))
+            addView(host.label(text, 16, ink))
             setOnClickListener { close(); click() }
         }
         for (s in shortcuts) {
@@ -81,7 +81,7 @@ class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcu
             card.addView(line(s.title, img) { launch(s) }, lp(MATCH, WRAP))
         }
         if (shortcuts.isNotEmpty()) card.addView(View(host).apply { setBackgroundColor(p.line) }, lp(MATCH, dp(1), l = dp(12), t = dp(4), r = dp(12), b = dp(4)))
-        for (a in actions) card.addView(line(a.text, host.icon(a.icon, p.dim), a.run), lp(MATCH, WRAP))
+        for (a in actions) card.addView(line(a.text, host.icon(a.icon, if (a.danger) p.red else p.accent), if (a.danger) p.red else p.text, a.run), lp(MATCH, WRAP))
 
         val root = host.root
         val at = IntArray(2)
@@ -89,7 +89,7 @@ class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcu
         anchor.getLocationInWindow(at)
         root.getLocationInWindow(origin)
         val a = Rect(at[0] - origin[0], at[1] - origin[1], at[0] - origin[0] + anchor.width, at[1] - origin[1] + anchor.height)
-        val w = dp(248)
+        val w = dp(264)
         card.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.UNSPECIFIED)
         val h = card.measuredHeight
         val gap = dp(8)
@@ -106,21 +106,21 @@ class Menu(host: LauncherActivity, p: Palette, anchor: View, private val shortcu
         card.pivotY = if (y < a.top) h.toFloat() else 0f
         card.scaleX = .85f
         card.scaleY = .85f
-        card.animate().scaleX(1f).scaleY(1f).setDuration(180).setInterpolator(EASE).start()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ENTER).setInterpolator(EASE).start()
     }
 }
 
 /** Thư mục đang mở: tên sửa được ngay, bên dưới là các ứng dụng. */
 @SuppressLint("ViewConstructor")
-class FolderView(host: LauncherActivity, private val p: Palette, val folder: Item) : Overlay(host, 0x66000000) {
+class FolderView(host: LauncherActivity, private val p: Palette, val folder: Item) : Overlay(host, SCRIM) {
     override val overKeyboard get() = true
     private val name = EditText(host)
 
     init {
         val cols = 4
         val card = host.column {
-            background = round(p.ground, dp(28).toFloat())
-            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = round(p.ground, dp(Corner.SHEET).toFloat())
+            setPadding(dp(12), dp(16), dp(12), dp(16))
             isClickable = true
         }
         name.apply {
@@ -129,7 +129,7 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
             setTextColor(p.text)
             setHintTextColor(p.dim)
             typeface = Font.bold(host)
-            textSize = 18f
+            textSize = 22f
             gravity = Gravity.CENTER
             background = null
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
@@ -154,7 +154,7 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
         addView(card, LayoutParams(MATCH, WRAP, Gravity.CENTER).apply { setMargins(dp(22), 0, dp(22), 0) })
         card.scaleX = .9f
         card.scaleY = .9f
-        card.animate().scaleX(1f).scaleY(1f).setDuration(200).setInterpolator(EASE).start()
+        card.animate().scaleX(1f).scaleY(1f).setDuration(Motion.ENTER).setInterpolator(EASE).start()
         isFocusableInTouchMode = true
         requestFocus()
     }
@@ -171,7 +171,7 @@ class FolderView(host: LauncherActivity, private val p: Palette, val folder: Ite
 
 /** Tấm trượt chọn tiện ích để thêm vào màn hình. */
 @SuppressLint("ViewConstructor")
-class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(host, 0x66000000) {
+class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(host, SCRIM) {
     /** Tiêu đề nhóm, một tiện ích của Hiên hoặc một tiện ích của ứng dụng khác. */
     private class Cell(val head: String? = null, val own: Builtin? = null, val info: AppWidgetProviderInfo? = null, val title: String = "", val sub: String = "", val pick: () -> Unit = {})
 
@@ -182,11 +182,11 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
 
     init {
         val sheet = host.column {
-            background = round(p.ground, dp(28).toFloat())
+            background = round(p.ground, dp(Corner.SHEET).toFloat())
             isClickable = true
             addView(host.row {
-                addView(host.label("Thêm tiện ích", 20, p.text, Font.bold(host)), lp(0, WRAP, 1f))
-                addView(host.iconButton(R.drawable.ic_close, p.dim, "Đóng", p.dark) { close() }, lp(dp(48), dp(48)))
+                addView(host.label("Thêm tiện ích", 22, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_close, p.text, "Đóng", p.dark) { close() }, lp(dp(48), dp(48)))
             }, lp(MATCH, WRAP, l = dp(20), t = dp(10), r = dp(8)))
         }
         items += Cell("Của Hiên")
@@ -202,7 +202,7 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
         sheet.addView(list, lp(MATCH, 0, 1f))
         addView(sheet, LayoutParams(MATCH, MATCH).apply { topMargin = host.insetTop + dp(40); bottomMargin = -dp(28) })
         sheet.translationY = dp(120).toFloat()
-        sheet.animate().translationY(0f).setDuration(260).setInterpolator(EASE).start()
+        sheet.animate().translationY(0f).setDuration(Motion.ENTER).setInterpolator(EASE).start()
         load()
     }
 
@@ -235,20 +235,20 @@ class WidgetPicker(host: LauncherActivity, private val p: Palette) : Overlay(hos
         override fun getItemCount() = items.size
         override fun getItemViewType(i: Int) = if (items[i].head != null) 0 else if (items[i].own != null) 1 else 2
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(
-            if (type == 0) host.label("", 14, p.dim, Font.bold(host)).apply {
-                setPadding(dp(10), dp(18), dp(10), dp(8))
+            if (type == 0) host.label("", 16, p.accent, Font.bold(host)).apply {
+                setPadding(dp(8), dp(20), dp(8), dp(8))
                 layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
             } else host.column {
-                background = host.ripple(p.card, dp(20).toFloat(), p.dark)
+                background = host.ripple(p.card, dp(Corner.CARD).toFloat(), p.dark)
                 setPadding(dp(8), dp(8), dp(8), dp(12))
                 addView(ImageView(host).apply {
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    background = if (type == 1) round(Palette.backdrop(host), dp(14).toFloat()) else round(p.ground, dp(14).toFloat())
+                    background = if (type == 1) round(Palette.backdrop(host), dp(Corner.INNER).toFloat()) else round(p.ground, dp(Corner.INNER).toFloat())
                     clipToOutline = true
                     setPadding(dp(6), dp(6), dp(6), dp(6))
                 }, lp(MATCH, if (type == 1) WRAP else dp(108)))
                 addView(host.label("", 14, p.text, Font.medium(host), 2), lp(MATCH, WRAP, l = dp(6), t = dp(10), r = dp(6)))
-                addView(host.label("", 13, p.dim), lp(WRAP, WRAP, l = dp(6), t = dp(3)))
+                addView(host.label("", 14, p.dim), lp(WRAP, WRAP, l = dp(6), t = dp(3)))
                 layoutParams = RecyclerView.LayoutParams(MATCH, WRAP).apply { setMargins(dp(4), 0, dp(4), dp(8)) }
             })
 
@@ -317,7 +317,7 @@ class Resizer(host: LauncherActivity, p: Palette, private val cells: CellLayout,
     override fun onDraw(c: Canvas) {
         val r = rect()
         paint.style = Paint.Style.STROKE
-        c.drawRoundRect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat(), dp(18).toFloat(), dp(18).toFloat(), paint)
+        c.drawRoundRect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat(), dp(Corner.CARD).toFloat(), dp(Corner.CARD).toFloat(), paint)
         paint.style = Paint.Style.FILL
         for ((x, y) in knobs(r)) {
             c.drawCircle(x.toFloat(), y.toFloat(), dp(9).toFloat(), paint)

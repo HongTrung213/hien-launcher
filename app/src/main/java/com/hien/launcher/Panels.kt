@@ -16,7 +16,7 @@ import java.util.Calendar
 /** Khung chung của các tiện ích Hiên: thẻ bo góc, hơi trong. */
 @SuppressLint("ViewConstructor")
 open class PanelTile(ctx: Context, p: Palette) : FrameLayout(ctx) {
-    protected val card = FrameLayout(ctx).apply { background = round(p.card, dp(24).toFloat()) }
+    protected val card = FrameLayout(ctx).apply { background = round(p.card, dp(Corner.CARD).toFloat()) }
 
     init { addView(card, LayoutParams(MATCH, MATCH).apply { setMargins(dp(8), dp(6), dp(8), dp(6)) }) }
 }
@@ -39,9 +39,9 @@ class TasksTile(private val host: LauncherActivity, private val p: Palette) : Pa
         card.addView(host.column {
             setPadding(dp(16), dp(2), dp(6), dp(8))
             addView(host.row {
-                addView(host.icon(R.drawable.ic_tasks, p.accent), lp(dp(20), dp(20), r = dp(10)))
-                addView(host.label("Việc cần làm", 15, p.text, Font.bold(host)), lp(0, WRAP, 1f))
-                addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm việc", p.dark) { host.editTask(null) }, lp(dp(48), dp(44)))
+                addView(host.icon(R.drawable.ic_tasks, p.accent), lp(dp(22), dp(22), r = dp(10)))
+                addView(host.label("Việc cần làm", 16, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm việc", p.dark) { host.editTask(null) }, lp(dp(48), dp(48)))
             })
             addView(list, lp(MATCH, 0, 1f))
         }, LayoutParams(MATCH, MATCH))
@@ -55,8 +55,8 @@ class TasksTile(private val host: LauncherActivity, private val p: Palette) : Pa
 
     fun fill() {
         list.removeAllViews()
-        if (Notebook.tasks.isEmpty()) return list.addView(host.label("Chưa có việc nào. Chạm dấu cộng để thêm.", 14, p.dim, lines = 2))
-        val room = ((height - dp(66)) / dp(38)).coerceAtLeast(1)
+        if (Notebook.tasks.isEmpty()) return list.addView(host.label("Chưa có việc nào. Chạm dấu cộng để thêm.", 14, p.dim, lines = 2), lp(MATCH, WRAP, r = dp(10)))
+        val room = ((height - dp(70)) / dp(38)).coerceAtLeast(1)
         val all = Notebook.sortedTasks()
         val shown = if (all.size > room) all.take((room - 1).coerceAtLeast(1)) else all
         for (t in shown) list.addView(host.row {
@@ -65,14 +65,14 @@ class TasksTile(private val host: LauncherActivity, private val p: Palette) : Pa
                 setPadding(0, dp(8), dp(12), dp(8))
                 setOnClickListener { host.tickTask(t) }
             }, lp(dp(34), dp(38)))
-            addView(host.label(t.text, 15, if (t.done) p.dim else p.text).apply {
+            addView(host.label(t.text, 16, if (t.done) p.dim else p.text).apply {
                 if (t.done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                 gravity = Gravity.CENTER_VERTICAL
                 setOnClickListener { host.editTask(t) }
             }, lp(0, dp(38), 1f))
-            if (t.at > 0 && !t.done) addView(host.label(Time.moment(host, t.at).removePrefix("Hôm nay "), 13, if (t.at < System.currentTimeMillis()) p.red else p.dim), lp(WRAP, WRAP, l = dp(8), r = dp(8)))
+            if (t.at > 0 && !t.done) addView(host.label(Time.moment(host, t.at).removePrefix("Hôm nay "), 14, if (t.at < System.currentTimeMillis()) p.red else p.dim), lp(WRAP, WRAP, l = dp(8), r = dp(8)))
         })
-        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa", 13, p.dim).apply { setOnClickListener { host.openBook("tasks") } }, lp(WRAP, WRAP, t = dp(6)))
+        if (shown.size < all.size && room > 1) list.addView(host.label("và ${all.size - shown.size} việc nữa", 14, p.dim).apply { setOnClickListener { host.openBook("tasks") } }, lp(WRAP, WRAP, t = dp(6)))
     }
 }
 
@@ -86,9 +86,9 @@ class NotesTile(private val host: LauncherActivity, private val p: Palette) : Pa
         card.addView(host.column {
             setPadding(dp(16), dp(2), dp(6), dp(8))
             addView(host.row {
-                addView(host.icon(R.drawable.ic_note, p.accent), lp(dp(20), dp(20), r = dp(10)))
-                addView(host.label("Ghi chú", 15, p.text, Font.bold(host)).apply { setOnClickListener { host.openBook("notes") } }, lp(0, WRAP, 1f))
-                addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm ghi chú", p.dark) { host.editNote(null) }, lp(dp(48), dp(44)))
+                addView(host.icon(R.drawable.ic_note, p.accent), lp(dp(22), dp(22), r = dp(10)))
+                addView(host.label("Ghi chú", 16, p.text, Font.bold(host)).apply { setOnClickListener { host.openBook("notes") } }, lp(0, WRAP, 1f))
+                addView(host.iconButton(R.drawable.ic_add, p.accent, "Thêm ghi chú", p.dark) { host.editNote(null) }, lp(dp(48), dp(48)))
             })
             addView(list, lp(MATCH, 0, 1f))
         }, LayoutParams(MATCH, MATCH))
@@ -102,9 +102,9 @@ class NotesTile(private val host: LauncherActivity, private val p: Palette) : Pa
 
     fun fill() {
         list.removeAllViews()
-        if (Notebook.notes.isEmpty()) return list.addView(host.label("Chưa có ghi chú nào. Chạm dấu cộng để viết.", 14, p.dim, lines = 2))
-        for (n in Notebook.sortedNotes().take(((height - dp(66)) / dp(38)).coerceAtLeast(1))) list.addView(host.row {
-            addView(host.label(n.title, 15, p.text).apply { gravity = Gravity.CENTER_VERTICAL }, lp(if (n.body.isEmpty()) 0 else WRAP, dp(38), if (n.body.isEmpty()) 1f else 0f))
+        if (Notebook.notes.isEmpty()) return list.addView(host.label("Chưa có ghi chú nào. Chạm dấu cộng để viết.", 14, p.dim, lines = 2), lp(MATCH, WRAP, r = dp(10)))
+        for (n in Notebook.sortedNotes().take(((height - dp(70)) / dp(38)).coerceAtLeast(1))) list.addView(host.row {
+            addView(host.label(n.title, 16, p.text).apply { gravity = Gravity.CENTER_VERTICAL }, lp(if (n.body.isEmpty()) 0 else WRAP, dp(38), if (n.body.isEmpty()) 1f else 0f))
             if (n.body.isNotEmpty()) addView(host.label(n.body.replace('\n', ' '), 14, p.dim).apply { gravity = Gravity.CENTER_VERTICAL }, lp(0, dp(38), 1f, l = dp(10), r = dp(10)))
             setOnClickListener { host.editNote(n) }
         })
@@ -116,7 +116,7 @@ class NotesTile(private val host: LauncherActivity, private val p: Palette) : Pa
 class MonthTile(ctx: Context, private val p: Palette) : PanelTile(ctx, p) {
     private var shift = 0
     private var today = ""
-    private val title = ctx.label("", 15, p.text, Font.bold(ctx))
+    private val title = ctx.label("", 16, p.text, Font.bold(ctx))
     private val days = Days(ctx)
 
     init {
@@ -126,9 +126,9 @@ class MonthTile(ctx: Context, private val p: Palette) : PanelTile(ctx, p) {
                 title.gravity = Gravity.CENTER_VERTICAL
                 title.setPadding(dp(8), 0, 0, 0)
                 title.setOnClickListener { go(0) }
-                addView(title, lp(0, dp(44), 1f))
-                addView(ctx.iconButton(R.drawable.ic_back, p.accent, "Tháng trước", p.dark) { go(shift - 1) }, lp(dp(44), dp(44)))
-                addView(ctx.iconButton(R.drawable.ic_back, p.accent, "Tháng sau", p.dark) { go(shift + 1) }.apply { rotation = 180f }, lp(dp(44), dp(44)))
+                addView(title, lp(0, dp(48), 1f))
+                addView(ctx.iconButton(R.drawable.ic_back, p.accent, "Tháng trước", p.dark) { go(shift - 1) }, lp(dp(48), dp(48)))
+                addView(ctx.iconButton(R.drawable.ic_back, p.accent, "Tháng sau", p.dark) { go(shift + 1) }.apply { rotation = 180f }, lp(dp(48), dp(48)))
             })
             addView(days, lp(MATCH, 0, 1f))
         }, LayoutParams(MATCH, MATCH))
@@ -179,11 +179,11 @@ class MonthTile(ctx: Context, private val p: Palette) : PanelTile(ctx, p) {
             val cw = width / 7f
             val ch = (height - head) / weeks
             paint.typeface = Font.medium(context)
-            paint.textSize = dp(11).toFloat()
+            paint.textSize = dp(12).toFloat()
             paint.color = p.dim
             for ((i, d) in listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN").withIndex()) c.drawText(d, cw * (i + .5f), dp(12).toFloat(), paint)
             val big = minOf(ch * .42f, dp(16).toFloat())
-            val small = minOf(ch * .27f, dp(10).toFloat())
+            val small = minOf(ch * .28f, dp(11).toFloat())
             for ((i, l) in lunar.withIndex()) {
                 val x = cw * ((lead + i) % 7 + .5f)
                 val y = head + ch * ((lead + i) / 7 + .5f)

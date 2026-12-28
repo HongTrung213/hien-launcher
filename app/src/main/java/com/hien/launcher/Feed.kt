@@ -19,11 +19,11 @@ import java.util.Calendar
 @SuppressLint("ViewConstructor", "SetTextI18n")
 class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollView(host) {
     private val box = host.column()
-    private val greeting = host.label("", 26, p.text, Font.bold(host))
-    private val dateLine = host.label("", 15, p.dim, lines = 2)
+    private val greeting = host.label("", 28, p.text, Font.bold(host))
+    private val dateLine = host.label("", 16, p.dim, lines = 2)
     private val weather = host.row()
     private val often = host.row()
-    private val oftenCard = card("Hay dùng", R.drawable.ic_apps, null, often)
+    private val oftenCard = card("Hay dùng", R.drawable.ic_apps, Palette.Tone.LAYOUT, null, often)
     private val events = host.column()
     private val tasks = TaskPane(host, p)
     private val notes = NotePane(host, p)
@@ -48,11 +48,14 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         box.addView(greeting, lp(MATCH, WRAP, l = dp(4)))
         box.addView(dateLine, lp(MATCH, WRAP, l = dp(4), t = dp(6), b = dp(6)))
         weather.setOnClickListener { host.openWeather() }
-        weather.minimumHeight = dp(48)
-        box.addView(weather, lp(MATCH, WRAP, l = dp(4)))
-        cards = mapOf("often" to oftenCard, "tasks" to card("Việc cần làm", R.drawable.ic_tasks, null, tasks), "notes" to card("Ghi chú", R.drawable.ic_note, null, notes),
-            "usage" to card("Thời gian dùng máy", R.drawable.ic_usage, null, usage),
-            "events" to card("Lịch", R.drawable.ic_calendar, "Thêm sự kiện" to {
+        weather.minimumHeight = dp(80)
+        weather.background = host.ripple(p.soft, dp(Corner.CARD).toFloat(), p.dark)
+        weather.setPadding(dp(20), dp(12), dp(20), dp(12))
+        weather.springy(.98f)
+        box.addView(weather, lp(MATCH, WRAP, t = dp(12)))
+        cards = mapOf("often" to oftenCard, "tasks" to card("Việc cần làm", R.drawable.ic_tasks, Palette.Tone.DAILY, null, tasks), "notes" to card("Ghi chú", R.drawable.ic_note, Palette.Tone.CARE, null, notes),
+            "usage" to card("Thời gian dùng máy", R.drawable.ic_usage, Palette.Tone.LOOK, null, usage),
+            "events" to card("Lịch", R.drawable.ic_calendar, Palette.Tone.TALK, "Thêm sự kiện" to {
                 host.open(Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI), "Không tìm thấy ứng dụng lịch")
             }, events))
         for ((c, on) in shown) cards[c.id]?.let {
@@ -60,43 +63,47 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
             if (!on) it.visibility = GONE
         }
         if (Prefs.history) box.addView(host.row {
-            background = host.ripple(p.card, dp(22).toFloat(), p.dark)
-            minimumHeight = dp(56)
+            background = host.ripple(p.card, dp(Corner.CARD).toFloat(), p.dark)
+            minimumHeight = dp(68)
             setPadding(dp(16), 0, dp(16), 0)
-            addView(host.icon(R.drawable.ic_history, p.accent), lp(dp(20), dp(20), r = dp(10)))
-            addView(host.label("Lịch sử thông báo", 16, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+            springy(.98f)
+            addView(host.badge(R.drawable.ic_history, p, Palette.Tone.TALK, 36), lp(dp(36), dp(36), r = dp(12)))
+            addView(host.label("Lịch sử thông báo", 18, p.text, Font.bold(host)), lp(0, WRAP, 1f))
             addView(host.icon(R.drawable.ic_chevron, p.dim), lp(dp(20), dp(20)))
             setOnClickListener { host.openHistory() }
         }, lp(MATCH, WRAP, t = dp(12)))
-        box.addView(host.pill("Sắp xếp trang này", p) { host.openSettings("feed") }.apply { background = host.ripple(0, dp(22).toFloat(), p.dark) }, lp(MATCH, dp(48), t = dp(12)))
+        box.addView(host.quiet("Sắp xếp trang này", p) { host.openSettings("feed") }, lp(MATCH, dp(48), t = dp(12)))
         addView(box)
     }
 
     private var navBar = 0
+    private var statusBar = 0
     private val veil = android.graphics.Paint().apply { color = androidx.core.graphics.ColorUtils.setAlphaComponent(p.ground, 0xE0) }
 
     fun insets(top: Int, bottom: Int) {
         navBar = bottom
+        statusBar = top
         box.setPadding(dp(16), top + dp(20), dp(16), bottom + dp(24))
     }
 
-    /** Phủ nhẹ dưới ba nút điều hướng, để chữ đang cuộn không lẫn vào các nút. */
+    /** Phủ nhẹ dưới ba nút điều hướng và dưới giờ của máy, để chữ đang cuộn không lẫn vào. */
     override fun dispatchDraw(c: android.graphics.Canvas) {
         super.dispatchDraw(c)
+        if (scrollY > 0) c.drawRect(0f, scrollY.toFloat(), width.toFloat(), (scrollY + statusBar).toFloat(), veil)
         if (navBar > dp(30)) c.drawRect(0f, (scrollY + height - navBar).toFloat(), width.toFloat(), (scrollY + height).toFloat(), veil)
     }
 
-    private fun card(title: String, icon: Int, action: Pair<String, () -> Unit>?, body: View) = host.column {
-        background = round(p.card, dp(22).toFloat())
-        setPadding(dp(16), dp(6), dp(8), dp(12))
+    private fun card(title: String, icon: Int, tone: Palette.Tone, action: Pair<String, () -> Unit>?, body: View) = host.column {
+        background = round(p.card, dp(Corner.CARD).toFloat())
+        setPadding(dp(16), dp(10), dp(8), dp(16))
         layoutParams = lp(MATCH, WRAP, t = dp(12))
         addView(host.row {
-            minimumHeight = dp(48)
-            addView(host.icon(icon, p.accent), lp(dp(20), dp(20), r = dp(10)))
-            addView(host.label(title, 16, p.text, Font.bold(host)), lp(0, WRAP, 1f))
+            minimumHeight = dp(52)
+            addView(host.badge(icon, p, tone, 36), lp(dp(36), dp(36), r = dp(12)))
+            addView(host.label(title, 18, p.text, Font.bold(host)), lp(0, WRAP, 1f))
             if (action != null) addView(host.iconButton(R.drawable.ic_add, p.accent, action.first, p.dark, action.second), lp(dp(48), dp(48)))
         })
-        addView(body, lp(MATCH, WRAP, r = dp(8)))
+        addView(body, lp(MATCH, WRAP, t = dp(4), r = dp(8)))
     }
 
     fun refresh() {
@@ -115,12 +122,16 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         dateLine.text = "${Time.date(c)}, âm lịch ${l.day} tháng ${l.month}${if (l.leap) " nhuận" else ""} năm ${l.yearName}"
         weather.removeAllViews()
         val w = Weather.now
-        weather.addView(host.icon(if (w != null) Weather.icon(w) else R.drawable.ic_partly, p.accent), lp(dp(24), dp(24), r = dp(10)))
-        weather.addView(host.label(when {
-            w != null -> "${w.temp}° ${Weather.describe(w.code).lowercase(VI)} ở ${Prefs.city}, từ ${w.min}° đến ${w.max}°"
-            Prefs.city.isEmpty() -> "Chọn thành phố để xem thời tiết"
-            else -> "Chưa tải được thời tiết ${Prefs.city}"
-        }, 15, p.text), lp(0, WRAP, 1f))
+        weather.addView(host.icon(if (w != null) Weather.icon(w) else R.drawable.ic_partly, p.onSoft).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER }, lp(dp(40), dp(40), r = dp(16)))
+        if (w != null) weather.addView(host.label("${w.temp}°", 32, p.onSoft, Font.medium(host)), lp(WRAP, WRAP, r = dp(16)))
+        weather.addView(host.column {
+            addView(host.label(when {
+                w != null -> "${Weather.describe(w.code)} ở ${Prefs.city}"
+                Prefs.city.isEmpty() -> "Chọn thành phố để xem thời tiết"
+                else -> "Chưa tải được thời tiết ${Prefs.city}"
+            }, 16, p.onSoft, Font.medium(host), 2))
+            if (w != null) addView(host.label("Từ ${w.min}° đến ${w.max}°", 14, p.onSoft), lp(WRAP, WRAP, t = dp(4)))
+        }, lp(0, WRAP, 1f))
     }
 
     private fun fillOften() {
@@ -141,9 +152,9 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
     private fun line(text: String, sub: String? = null, click: () -> Unit) = host.column {
         gravity = Gravity.CENTER_VERTICAL
         minimumHeight = dp(48)
-        background = host.ripple(0, dp(12).toFloat(), p.dark)
-        addView(host.label(text, 15, p.text, lines = 3))
-        if (sub != null) addView(host.label(sub, 13, p.dim), lp(WRAP, WRAP, t = dp(3)))
+        background = host.ripple(0, dp(Corner.SMALL).toFloat(), p.dark)
+        addView(host.label(text, 16, p.text, lines = 3))
+        if (sub != null) addView(host.label(sub, 14, p.dim), lp(WRAP, WRAP, t = dp(3)))
         setOnClickListener { click() }
     }
 
@@ -156,7 +167,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         if (!Prefs.calendar || !granted) {
             events.removeAllViews()
             events.addView(hint("Hiện các sự kiện trong 7 ngày tới từ lịch trên máy."))
-            events.addView(host.pill("Bật thẻ lịch", p) { host.enableCalendar() }, lp(WRAP, dp(44)))
+            events.addView(host.pill("Bật thẻ lịch", p) { host.enableCalendar() }, lp(WRAP, dp(48)))
             return
         }
         val cr = host.contentResolver
@@ -202,7 +213,7 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
         if (!ScreenTime.allowed(host)) {
             usage.removeAllViews()
             usage.addView(hint("Xem hôm nay bạn dùng ứng dụng nào nhiều nhất. Số liệu chỉ nằm trên máy."))
-            usage.addView(host.pill("Bật", p) { host.askUsage() }, lp(WRAP, dp(44)))
+            usage.addView(host.pill("Bật", p) { host.askUsage() }, lp(WRAP, dp(48)))
             return
         }
         Exec.io.execute {
@@ -214,20 +225,20 @@ class Feed(private val host: LauncherActivity, private val p: Palette) : ScrollV
                 val known = Apps.all.associateBy { it.pkg }
                 val today = got.first.apps.filter { it.first in known }
                 val before = got.second.apps.filter { it.first in known }.sumOf { it.second }
-                usage.addView(host.label(ScreenTime.say(today.sumOf { it.second }), 26, p.text, Font.light(host)))
-                usage.addView(host.label("Hôm nay. Cả ngày hôm qua: ${ScreenTime.say(before).lowercase(VI)}", 13, p.dim, lines = 2), lp(WRAP, WRAP, t = dp(4), b = dp(8)))
+                usage.addView(host.label(ScreenTime.say(today.sumOf { it.second }), 28, p.text, Font.medium(host)))
+                usage.addView(host.label("Hôm nay. Cả ngày hôm qua: ${ScreenTime.say(before).lowercase(VI)}", 14, p.dim, lines = 2), lp(WRAP, WRAP, t = dp(4), b = dp(8)))
                 val shown = today.take(5).map { (pkg, ms) -> known.getValue(pkg) to ms }
                 val most = shown.firstOrNull()?.second ?: 1
                 for ((a, ms) in shown) usage.addView(host.row {
                     minimumHeight = dp(52)
-                    background = host.ripple(0, dp(12).toFloat(), p.dark)
+                    background = host.ripple(0, dp(Corner.SMALL).toFloat(), p.dark)
                     val img = android.widget.ImageView(host)
                     IconCache.load(a.key) { img.setImageBitmap(it) }
                     addView(img, lp(dp(32), dp(32), r = dp(12)))
                     addView(host.column {
                         addView(host.row {
-                            addView(host.label(a.label, 15, p.text), lp(0, WRAP, 1f))
-                            addView(host.label(ScreenTime.say(ms), 13, p.dim), lp(WRAP, WRAP, l = dp(8)))
+                            addView(host.label(a.label, 16, p.text), lp(0, WRAP, 1f))
+                            addView(host.label(ScreenTime.say(ms), 14, p.dim), lp(WRAP, WRAP, l = dp(8)))
                         })
                         val part = (ms / most.toFloat()).coerceIn(.02f, 1f)
                         addView(host.row {

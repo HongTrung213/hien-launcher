@@ -26,7 +26,7 @@ fun EditText.onText(f: (String) -> Unit) = addTextChangedListener(object : TextW
 fun LauncherActivity.taskRow(t: Notebook.Task, p: Palette) = row {
     gravity = Gravity.TOP
     setPadding(dp(4), 0, dp(12), 0)
-    background = ripple(0, dp(16).toFloat(), p.dark)
+    background = ripple(0, dp(Corner.INNER).toFloat(), p.dark)
     addView(iconButton(if (t.done) R.drawable.ic_done else R.drawable.ic_circle, if (t.done) p.accent else p.dim,
         if (t.done) "Đánh dấu chưa xong: ${t.text}" else "Đánh dấu đã xong: ${t.text}", p.dark) { tickTask(t) }, lp(dp(48), dp(48)))
     addView(column {
@@ -40,7 +40,7 @@ fun LauncherActivity.taskRow(t: Notebook.Task, p: Palette) = row {
         if (t.at > 0 && !t.done) {
             val late = t.at < System.currentTimeMillis()
             val s = Time.moment(context, maxOf(t.at, t.snooze)) + if (t.repeat == Repeat.NONE) "" else ", ${t.repeat.title.lowercase(VI)}"
-            addView(label(s, 13, if (late && t.snooze == 0L) p.red else p.dim, lines = 2), lp(WRAP, WRAP, t = dp(4)))
+            addView(label(s, 14, if (late && t.snooze == 0L) p.red else p.dim, lines = 2), lp(WRAP, WRAP, t = dp(4)))
         }
     }, lp(0, WRAP, 1f))
     setOnClickListener { editTask(t) }
@@ -53,7 +53,7 @@ class TaskPane(private val host: LauncherActivity, private val p: Palette) : Lin
 
     init {
         orientation = VERTICAL
-        addView(slot(host, p, "Thêm việc, ví dụ: họp 15h mai", R.drawable.ic_add) { host.editTask(null) }, lp(MATCH, dp(48), r = dp(8)))
+        addView(slot(host, p, "Thêm việc, ví dụ: họp 15h mai", R.drawable.ic_add) { host.editTask(null) }, lp(MATCH, dp(52), r = dp(8)))
         addView(list, lp(MATCH, WRAP))
         fill()
     }
@@ -63,10 +63,10 @@ class TaskPane(private val host: LauncherActivity, private val p: Palette) : Lin
         val tasks = Notebook.sortedTasks()
         if (tasks.isEmpty()) list.addView(tip(host, p, "Gõ việc kèm giờ, Hiên sẽ tự hiểu. Thử “đóng tiền điện 9h sáng mai” hoặc “cúng rằm hằng tháng”."))
         else if (tasks.any { it.ring > 0 } && Reminders.muted) list.addView(host.row {
-            background = host.ripple(p.soft, dp(16).toFloat(), p.dark)
+            background = host.ripple(p.soft, dp(Corner.INNER).toFloat(), p.dark)
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            addView(host.icon(R.drawable.ic_bell, p.accent), lp(dp(22), dp(22), r = dp(12)))
-            addView(host.label("Thông báo đang tắt nên Hiên chưa nhắc được. Chạm để bật.", 14, p.text, lines = 3), lp(0, WRAP, 1f))
+            addView(host.icon(R.drawable.ic_bell, p.onSoft), lp(dp(22), dp(22), r = dp(12)))
+            addView(host.label("Thông báo đang tắt nên Hiên chưa nhắc được. Chạm để bật.", 14, p.onSoft, lines = 3), lp(0, WRAP, 1f))
             setOnClickListener { Reminders.ask(host) }
         }, lp(MATCH, WRAP, t = dp(8), r = dp(8)))
         val now = System.currentTimeMillis()
@@ -87,16 +87,16 @@ class TaskPane(private val host: LauncherActivity, private val p: Palette) : Lin
                 last = g
                 list.addView(host.row {
                     minimumHeight = dp(40)
-                    addView(host.label(g, 13, if (g == "Quá giờ") p.red else p.dim, Font.bold(host)).apply { androidx.core.view.ViewCompat.setAccessibilityHeading(this, true) }, lp(0, WRAP, 1f))
-                    if (t.done) addView(host.label("Xóa hết", 13, p.accent, Font.medium(host)).apply {
+                    addView(host.label(g, 14, if (g == "Quá giờ") p.red else p.dim, Font.bold(host)).apply { androidx.core.view.ViewCompat.setAccessibilityHeading(this, true) }, lp(0, WRAP, 1f))
+                    if (t.done) addView(host.label("Xóa hết", 14, p.accent, Font.medium(host)).apply {
                         gravity = Gravity.CENTER
                         setPadding(dp(12), 0, dp(12), 0)
-                        background = host.ripple(0, dp(20).toFloat(), p.dark)
+                        background = host.ripple(0, dp(Corner.PILL).toFloat(), p.dark)
                         setOnClickListener {
                             Notebook.tasks.removeAll { it.done }
                             Notebook.save()
                         }
-                    }, lp(WRAP, dp(40)))
+                    }, lp(WRAP, dp(48)))
                 }, lp(MATCH, WRAP, t = dp(6)))
             }
             list.addView(host.taskRow(t, p).apply { setPadding(0, 0, dp(8), 0) }, lp(MATCH, WRAP, l = -dp(12)))
@@ -106,9 +106,9 @@ class TaskPane(private val host: LauncherActivity, private val p: Palette) : Lin
 
 /** Ô trông như chỗ gõ chữ; chạm là mở hộp soạn. */
 private fun slot(host: LauncherActivity, p: Palette, text: String, icon: Int, run: () -> Unit) = host.row {
-    background = host.ripple(p.field, dp(16).toFloat(), p.dark)
+    background = host.ripple(p.field, dp(Corner.INNER).toFloat(), p.dark)
     setPadding(dp(14), 0, dp(12), 0)
-    addView(host.label(text, 15, p.dim), lp(0, WRAP, 1f))
+    addView(host.label(text, 16, p.dim), lp(0, WRAP, 1f))
     addView(host.icon(icon, p.accent), lp(dp(22), dp(22)))
     setOnClickListener { run() }
 }
@@ -132,7 +132,7 @@ class NotePane(private val host: LauncherActivity, private val p: Palette) : Lin
 
     init {
         orientation = VERTICAL
-        addView(slot(host, p, "Viết ghi chú", R.drawable.ic_edit) { host.editNote(null) }, lp(MATCH, dp(48), r = dp(8), b = dp(10)))
+        addView(slot(host, p, "Viết ghi chú", R.drawable.ic_edit) { host.editNote(null) }, lp(MATCH, dp(52), r = dp(8), b = dp(12)))
         addView(body, lp(MATCH, WRAP))
         fill()
     }
@@ -154,17 +154,17 @@ class NotePane(private val host: LauncherActivity, private val p: Palette) : Lin
             addView(cols[0], lp(0, WRAP, 1f, r = dp(4)))
             addView(cols[1], lp(0, WRAP, 1f, l = dp(4)))
         }, lp(MATCH, WRAP, r = dp(8)))
-        if (notes.size > FEW) body.addView(host.pill(if (all) "Thu gọn" else "Xem cả ${notes.size} ghi chú", p) { all = !all; fill() }, lp(WRAP, dp(44)))
+        if (notes.size > FEW) body.addView(host.pill(if (all) "Thu gọn" else "Xem cả ${notes.size} ghi chú", p) { all = !all; fill() }, lp(WRAP, dp(48)))
     }
 
     private companion object { const val FEW = 6 }
 
     private fun card(n: Notebook.Note) = host.column {
-        background = host.ripple(paper(n, p, p.field), dp(16).toFloat(), p.dark)
+        background = host.ripple(paper(n, p, p.field), dp(Corner.INNER).toFloat(), p.dark)
         setPadding(dp(14), dp(14), dp(14), dp(12))
         addView(host.row {
             gravity = Gravity.TOP
-            addView(host.label(n.title, 15, p.text, Font.bold(host), 3).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(0, WRAP, 1f))
+            addView(host.label(n.title, 16, p.text, Font.bold(host), 3).apply { setLineSpacing(dp(2).toFloat(), 1f) }, lp(0, WRAP, 1f))
             if (n.pinned) addView(host.icon(R.drawable.ic_pin, p.accent, "Đã ghim"), lp(dp(18), dp(18), l = dp(6)))
         })
         if (n.body.isNotEmpty()) addView(host.label(n.body, 14, p.text, lines = 7).apply { setLineSpacing(dp(3).toFloat(), 1f) }, lp(MATCH, WRAP, t = dp(6)))
@@ -175,7 +175,7 @@ class NotePane(private val host: LauncherActivity, private val p: Palette) : Lin
             host.showOverlay(Menu(host, p, this, emptyList(), listOf(
                 MenuAction(if (n.pinned) "Bỏ ghim" else "Ghim lên đầu", if (n.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin) { n.pinned = !n.pinned; Notebook.save() },
                 MenuAction("Chia sẻ", R.drawable.ic_share) { host.shareNote(n.text) },
-                MenuAction("Xóa ghi chú", R.drawable.ic_delete) { host.deleteNote(n) {} },
+                MenuAction("Xóa ghi chú", R.drawable.ic_delete, danger = true) { host.deleteNote(n) {} },
             )) {})
             true
         }
@@ -184,7 +184,7 @@ class NotePane(private val host: LauncherActivity, private val p: Palette) : Lin
 
 fun LauncherActivity.shareNote(s: String) = open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s), "Chia sẻ ghi chú"))
 
-fun LauncherActivity.deleteNote(n: Notebook.Note, done: () -> Unit) = confirm("Xóa ghi chú này?", n.title.ifEmpty { "Ghi chú trống" }, "Xóa") {
+fun LauncherActivity.deleteNote(n: Notebook.Note, done: () -> Unit) = confirm("Xóa ghi chú này?", n.title.ifEmpty { "Ghi chú trống" }, "Xóa", danger = true) {
     Notebook.notes.remove(n)
     Notebook.save()
     done()
@@ -197,6 +197,7 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
     private val note = old ?: Notebook.Note("")
     private val field = EditText(host)
     private val bar = host.row()
+    private val swatches = mutableListOf<View>()
     private var dirty = false
     private var gone = false
     private val save = Runnable { store() }
@@ -209,7 +210,7 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
             hint = "Dòng đầu là tên ghi chú"
             setHintTextColor(p.dim)
             setTextColor(p.text)
-            textSize = 17f
+            textSize = 18f
             typeface = Font.regular(host)
             gravity = Gravity.TOP
             setLineSpacing(dp(5).toFloat(), 1f)
@@ -240,14 +241,16 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
             addView(host.row {
                 gravity = Gravity.CENTER
                 PAPERS.forEachIndexed { i, c ->
-                    addView(View(host).apply {
-                        val fill = if (c.first == 0) p.ground else if (p.dark) c.second else c.first
-                        background = android.graphics.drawable.InsetDrawable(round(fill, dp(14).toFloat(), p.dim, dp(1)), dp(8))
-                        contentDescription = PAPER_NAMES[i]
+                    val fill = if (c.first == 0) p.ground else if (p.dark) c.second else c.first
+                    addView(host.icon(R.drawable.ic_check, 0, PAPER_NAMES[i]).apply {
+                        background = android.graphics.drawable.InsetDrawable(round(fill, dp(Corner.PILL).toFloat(), p.dim, dp(1)), dp(6))
+                        setPadding(dp(14), dp(14), dp(14), dp(14))
                         setOnClickListener { note.color = i; dirty = true; store(); paint() }
-                    }, lp(dp(44), dp(44)))
+                        springy(.9f)
+                        swatches += this
+                    }, lp(dp(48), dp(48), l = dp(2), r = dp(2)))
                 }
-            }, lp(MATCH, dp(56)))
+            }, lp(MATCH, dp(60)))
         }, LayoutParams(MATCH, MATCH))
         paint()
         if (old == null) field.post {
@@ -331,6 +334,10 @@ class NoteEditor(host: LauncherActivity, private val p: Palette, old: Notebook.N
 
     private fun paint() {
         setBackgroundColor(paper(note, p, p.ground))
+        swatches.forEachIndexed { i, v ->
+            (v as android.widget.ImageView).imageTintList = tint(if (i == note.color) p.text else 0)
+            v.isSelected = i == note.color
+        }
         bar.removeAllViews()
         fun button(icon: Int, name: String, tint: Int = p.text, f: () -> Unit) = bar.addView(host.iconButton(icon, tint, name, p.dark, f), lp(dp(48), dp(48)))
         button(R.drawable.ic_back, "Quay lại") { close() }
